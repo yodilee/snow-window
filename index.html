@@ -1,0 +1,1788 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<meta name="theme-color" content="#a7a6ac">
+<title>Snow Window</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Dancing+Script:wght@600;700&family=Pixelify+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+  /* cosy pastel fair-isle sweater: soft grey knit, white stitches, baby pink + powder blue, pixel type */
+  :root {
+    --green: #a7a6ac; --green-d: #908f96; --cream: #fdfcff; --cream-d: #dedde3; --pink: #f7d3e3; --pink-d: #e9b3ca; --blue: #dbe8f5; --ink: #85848c;
+    --pix: 'Pixelify Sans', ui-monospace, 'Courier New', monospace;
+    --knit: none;
+  }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #b9b8be; }
+  body {
+    position: fixed; inset: 0; touch-action: none; overscroll-behavior: none;
+    -webkit-user-select: none; user-select: none; -webkit-touch-callout: none;
+    -webkit-tap-highlight-color: transparent;
+    font-family: var(--pix); color: var(--cream);
+  }
+  canvas { position: absolute; left: 0; top: 0; width: 100%; height: 100%; display: block; }
+  #gl { touch-action: none; cursor: crosshair; }
+  #overlay { pointer-events: none; }
+  video { position: absolute; left: 0; top: 0; width: 2px; height: 2px; opacity: 0; pointer-events: none; }
+  .knit { background-color: var(--green); background-image: var(--knit); background-size: 6px 7px; }
+  /* stepped "pixel" corners */
+  .px { clip-path: polygon(0 6px, 3px 6px, 3px 3px, 6px 3px, 6px 0, calc(100% - 6px) 0, calc(100% - 6px) 3px, calc(100% - 3px) 3px, calc(100% - 3px) 6px, 100% 6px,
+        100% calc(100% - 6px), calc(100% - 3px) calc(100% - 6px), calc(100% - 3px) calc(100% - 3px), calc(100% - 6px) calc(100% - 3px), calc(100% - 6px) 100%,
+        6px 100%, 6px calc(100% - 3px), 3px calc(100% - 3px), 3px calc(100% - 6px), 0 calc(100% - 6px)); }
+
+  #caption {
+    position: absolute; left: 50%; top: calc(env(safe-area-inset-top, 0px) + 6vh);
+    transform: translate(-50%, 6px); pointer-events: none; line-height: 0;
+    filter: drop-shadow(0 3px 0 rgba(120,118,130,.35)) drop-shadow(0 8px 18px rgba(110,108,122,.22));
+    opacity: 0; transition: opacity .55s ease, transform .55s ease;
+  }
+  #caption canvas { position: static; display: block; border-radius: 12px; }
+  #caption.show { opacity: 1; transform: translate(-50%, 0); }
+  #caption { display: none; }
+
+  #hint {
+    position: absolute; left: 50%; transform: translateX(-50%); bottom: calc(env(safe-area-inset-bottom, 0px) + 42px);
+    width: max-content; max-width: calc(100vw - 24px); box-sizing: border-box;
+    padding: 7px 14px 8px; text-align: center; pointer-events: none;
+    font-size: 13px; line-height: 1.35; letter-spacing: .03em; color: var(--cream);
+    text-shadow: 0 1px 0 rgba(110,108,120,.45);
+    opacity: 0; transition: opacity 1s ease;
+  }
+  #hint::after { content: ''; position: absolute; inset: 4px; border: 2px dashed rgba(253,252,255,.75); pointer-events: none; }
+  #controls {
+    position: absolute; left: 0; right: 0; bottom: calc(env(safe-area-inset-bottom, 0px) + 102px);
+    display: flex; justify-content: center; gap: 8px; flex-wrap: wrap; padding: 0 10px;
+    opacity: 0; pointer-events: none; transition: opacity 1s ease;
+  }
+  body.running #hint, body.running #controls { opacity: 1; }
+  body.running #controls { pointer-events: auto; }
+  .pill {
+    position: relative; font: 500 15px/1 var(--pix); letter-spacing: .04em; color: var(--cream);
+    border: 0; padding: 11px 16px 12px; cursor: pointer; touch-action: manipulation; white-space: nowrap;
+    filter: drop-shadow(0 3px 0 rgba(120,118,130,.35)); text-shadow: 0 1px 0 rgba(110,108,120,.45);
+  }
+  .pill::after { content: ''; position: absolute; inset: 4px; border: 2px dashed rgba(253,252,255,.8); pointer-events: none; }
+  .pill:active { transform: translateY(2px); }
+  @media (max-width: 420px) {
+    #controls { gap: 5px; flex-wrap: nowrap; }
+    .pill { font-size: 13.5px; padding: 10px 11px 11px; }
+    .lg { display: none; }
+    #hint { font-size: 11.5px; letter-spacing: .01em; padding: 7px 12px 8px; }
+  }
+  .pill.on { background: var(--pink); color: #fff; }
+  .pill.on::after { border-color: rgba(255,255,255,.9); }
+  /* Wipe / Heart / Snowman buttons are always shown, camera or not */
+  #hint2 { margin-top: 2px; opacity: .8; }
+
+  #start {
+    position: absolute; inset: 0; z-index: 10; display: flex; align-items: center; justify-content: center;
+    padding: 18px; box-sizing: border-box;
+    background: radial-gradient(ellipse at 50% 45%, rgba(236,222,232,.25), rgba(150,148,162,.6));
+    transition: opacity .9s ease;
+  }
+  #start.hide { opacity: 0; pointer-events: none; }
+  #panel {
+    position: relative; width: min(440px, 100%); max-height: 100%; box-sizing: border-box; overflow: hidden;
+    padding: 46px 36px 40px; text-align: center; border-radius: 22px;
+    box-shadow: 0 18px 50px rgba(90,88,104,.35);
+  }
+  #panelBg { z-index: 0; }
+  #panel > :not(canvas) { position: relative; z-index: 1; }
+  #title { position: relative; z-index: 1; width: auto; height: auto; margin: 0 auto 14px; max-width: 100%; }
+  #start p { margin: 0 auto 10px; max-width: 28ch; font-size: 15.5px; line-height: 1.5; color: var(--cream); text-shadow: 0 1px 0 rgba(110,108,120,.5); }
+  #start .small { font-size: 12.5px; max-width: 32ch; color: rgba(253,252,255,.92); letter-spacing: .02em; text-shadow: 0 1px 0 rgba(110,108,120,.5); }
+  #startBtn {
+    margin: 22px 0 14px; width: min(240px, 70%); padding: 15px 0 16px; border: 0;
+    font: 600 19px/1 var(--pix); letter-spacing: .3em; text-indent: .3em; text-transform: uppercase;
+    color: var(--ink); background: var(--cream); cursor: pointer; touch-action: manipulation; position: relative;
+    filter: drop-shadow(0 4px 0 var(--pink-d));
+  }
+  #startBtn::after { content: ''; position: absolute; inset: 5px; border: 2px dashed var(--pink-d); pointer-events: none; }
+  #startBtn:active { transform: translateY(2px); }
+  #startBtn:disabled { opacity: .6; }
+  @media (max-height: 620px) { #panel { padding: 30px 26px 24px; } #start p { font-size: 14px; } }
+  #toast {
+    position: absolute; left: 50%; top: calc(env(safe-area-inset-top, 0px) + 16px); transform: translateX(-50%);
+    font-size: 13px; letter-spacing: .03em; padding: 9px 16px; color: var(--cream);
+    opacity: 0; transition: opacity .5s ease; pointer-events: none; white-space: nowrap; max-width: 92vw;
+    overflow: hidden; text-overflow: ellipsis; z-index: 20;
+  }
+  #toast.show { opacity: 1; }
+</style>
+</head>
+<body>
+<video id="video" playsinline muted autoplay></video>
+<canvas id="gl"></canvas>
+<canvas id="overlay"></canvas>
+
+<div id="caption"></div>
+<div id="controls">
+  <button class="pill fb knit px" id="wipeBtn" type="button">Wipe</button>
+  <button class="pill fb knit px" id="heartBtn" type="button">Heart</button>
+  <button class="pill fb knit px" id="snowmanBtn" type="button">Snowman</button>
+  <button class="pill knit px" id="resetBtn" type="button">Reset<span class="lg"> snow</span></button>
+  <button class="pill knit px" id="saveBtn" type="button">Save<span class="lg"> image</span></button>
+</div>
+<div id="hint" class="knit px"><div id="hint1">point to write · three fingers to wipe · open palm to warm</div><div id="hint2">make a heart with both hands · stack two fists for a snowman</div></div>
+<div id="toast" class="knit px"></div>
+
+<div id="start">
+ <div id="panel" class="knit">
+  <canvas id="panelBg"></canvas>
+  <canvas id="title" role="img" aria-label="Snow Window"></canvas>
+  <p>A pane of glass, buried in snow. You are on the other side — clear it with your hands.</p>
+  <p class="small">Start asks for your front camera so it can follow your hands. Everything runs on this device; no video is uploaded or saved.</p>
+  <button id="startBtn" class="px" type="button">Start</button>
+  <p class="small">No camera? You can still draw with your finger or mouse.</p>
+ </div>
+</div>
+
+<script type="module">
+// ---------------------------------------------------------------------------
+// basics
+// ---------------------------------------------------------------------------
+const $ = s => document.querySelector(s);
+const TAU = Math.PI * 2;
+const rand = Math.random;
+const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
+const lerp = (a, b, t) => a + (b - a) * t;
+const dist = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
+const h1 = n => { const s = Math.sin(n * 127.1 + 311.7) * 43758.5453; return s - Math.floor(s); };
+const vnoise1 = x => { const i = Math.floor(x), f = x - i, u = f * f * (3 - 2 * f); return lerp(h1(i), h1(i + 1), u); };
+
+const glCanvas = $('#gl'), ov = $('#overlay'), octx = ov.getContext('2d');
+const video = $('#video');
+const captionEl = $('#caption'), toastEl = $('#toast');
+
+let W = 0, H = 0, minDim = 1, MS = 1;      // css size, mask scale
+let T = 0;                                  // seconds since load
+let started = false, hasVideo = false, trackingReady = false, fallback = false, wipeMode = false;
+const BRUSH_SCALE = 1.2;                    // brush size multiplier (+20%)
+const WARM_TIME = 1.0;                      // seconds of steady open palm (or press-and-hold) before melting
+let writeR = 7, wipeR = 80;
+let pileClip = false;
+const HEART_FRAMES = 8;                     // detection frames (~0.25s) a two-hand heart must hold                       // set when brushes add ridges; pile is clipped to remaining snow
+let vsx = 1, vsy = 1;                       // video cover-fit scale
+
+// ---------------------------------------------------------------------------
+// offscreen layers (alpha channel = value)
+// ---------------------------------------------------------------------------
+function makeLayer() { const c = document.createElement('canvas'); return { c, x: c.getContext('2d'), dirty: true, active: 0, tex: null }; }
+const maskL = makeLayer();   // snow presence 0..1
+const pileL = makeLayer();   // pushed snow / rims / drifts
+const wetL  = makeLayer();   // wetness
+const fogL  = makeLayer();   // fog haze
+const tmpL  = makeLayer();   // scratch for shapes
+const layers = [maskL, pileL, wetL, fogL];
+
+function softDisc(L, x, y, r, a, soft, op) {
+  if (r <= .3 || a <= 0) return;
+  const c = L.x;
+  c.globalCompositeOperation = op; c.globalAlpha = 1;
+  const g = c.createRadialGradient(x, y, r * (1 - soft), x, y, r);
+  const col = op === 'destination-out' ? '0,0,0' : '255,255,255';
+  g.addColorStop(0, `rgba(${col},${a})`); g.addColorStop(1, `rgba(${col},0)`);
+  c.fillStyle = g; c.beginPath(); c.arc(x, y, r, 0, TAU); c.fill();
+  L.dirty = true;
+}
+function softRing(L, x, y, r0, r1, a) {
+  const c = L.x;
+  c.globalCompositeOperation = 'source-over'; c.globalAlpha = 1;
+  const g = c.createRadialGradient(x, y, r0, x, y, r1);
+  g.addColorStop(0, 'rgba(255,255,255,0)'); g.addColorStop(.4, `rgba(255,255,255,${a})`); g.addColorStop(1, 'rgba(255,255,255,0)');
+  c.fillStyle = g; c.beginPath(); c.arc(x, y, r1, 0, TAU); c.fill();
+  L.dirty = true;
+}
+function fadeLayer(L, a) {
+  const c = L.x; c.globalCompositeOperation = 'destination-out'; c.globalAlpha = a;
+  c.fillStyle = '#000'; c.fillRect(0, 0, W, H); c.globalAlpha = 1; L.dirty = true;
+}
+function clearLayer(L) { L.x.save(); L.x.setTransform(1, 0, 0, 1, 0, 0); L.x.clearRect(0, 0, L.c.width, L.c.height); L.x.restore(); L.dirty = true; }
+function fillMask() {
+  const c = maskL.x; c.save(); c.setTransform(1, 0, 0, 1, 0, 0);
+  c.globalCompositeOperation = 'source-over'; c.globalAlpha = 1; c.fillStyle = '#fff';
+  c.fillRect(0, 0, maskL.c.width, maskL.c.height); c.restore(); maskL.dirty = true;
+}
+function seedPile() {
+  clearLayer(pileL);
+  const n = Math.round(clamp(W * H / 2500, 120, 420));
+  for (let i = 0; i < n; i++) {
+    // more lumps toward the bottom and the edges
+    const edgeBias = rand() < .45;
+    let x = rand() * W, y = Math.pow(rand(), .55) * H;
+    if (edgeBias) { x = rand() < .5 ? Math.pow(rand(), 2) * W * .22 : W - Math.pow(rand(), 2) * W * .22; y = rand() * H; }
+    const r = 14 + rand() * 60 * (.4 + y / H);
+    softDisc(pileL, x, y, r, .04 + rand() * .09 * (.5 + y / H), .9, 'source-over');
+  }
+}
+
+// frost regrowth pattern: smooth low-alpha noise
+const growPat = (() => {
+  const s = document.createElement('canvas'); s.width = s.height = 24;
+  const sx = s.getContext('2d'), id = sx.createImageData(24, 24);
+  for (let i = 0; i < id.data.length; i += 4) { id.data[i] = id.data[i + 1] = id.data[i + 2] = 255; id.data[i + 3] = 2 + Math.floor(rand() * 9); }
+  sx.putImageData(id, 0, 0);
+  const b = document.createElement('canvas'); b.width = b.height = 256;
+  const bx = b.getContext('2d'); bx.imageSmoothingEnabled = true; bx.drawImage(s, 0, 0, 256, 256);
+  return b;
+})();
+let growPattern = null;
+
+// ---------------------------------------------------------------------------
+// resize
+// ---------------------------------------------------------------------------
+let glScale = Math.min(window.devicePixelRatio || 1, matchMedia('(pointer:coarse)').matches ? 2 : 2);
+function resize() {
+  const nw = window.innerWidth, nh = window.innerHeight;
+  if (nw === W && nh === H) return;
+  const first = W === 0;
+  W = nw; H = nh; minDim = Math.min(W, H);
+  writeR = clamp(minDim * .018, 6, 10) * BRUSH_SCALE;
+  wipeR = Math.min(80, minDim * .21) * BRUSH_SCALE;
+  MS = Math.min(1, 960 / Math.max(W, H));
+  const mw = Math.max(2, Math.round(W * MS)), mh = Math.max(2, Math.round(H * MS));
+  for (const L of layers) {
+    let old = null;
+    if (!first) { old = document.createElement('canvas'); old.width = L.c.width; old.height = L.c.height; old.getContext('2d').drawImage(L.c, 0, 0); }
+    L.c.width = mw; L.c.height = mh;
+    if (old) L.x.drawImage(old, 0, 0, mw, mh);
+    L.x.setTransform(MS, 0, 0, MS, 0, 0);
+    L.dirty = true;
+  }
+  tmpL.c.width = mw; tmpL.c.height = mh; tmpL.x.setTransform(MS, 0, 0, MS, 0, 0);
+  if (first) { fillMask(); seedPile(); }
+  growPattern = maskL.x.createPattern(growPat, 'repeat');
+  const d = Math.min(2, window.devicePixelRatio || 1);
+  ov.width = Math.round(W * d); ov.height = Math.round(H * d); octx.setTransform(d, 0, 0, d, 0, 0);
+  resizeGL();
+  initFlakes();
+}
+function resizeGL() {
+  glCanvas.width = Math.max(2, Math.round(W * glScale));
+  glCanvas.height = Math.max(2, Math.round(H * glScale));
+}
+
+// ---------------------------------------------------------------------------
+// WebGL renderer
+// ---------------------------------------------------------------------------
+const VS = `attribute vec2 p; varying vec2 v; void main(){ v = vec2(p.x*.5+.5, .5-p.y*.5); gl_Position = vec4(p,0.,1.); }`;
+const FS = `
+precision highp float;
+varying vec2 v;
+uniform sampler2D uVid, uMask, uPile, uWet, uFog;
+uniform vec2 uRes, uTex, uVS, uVTex;
+uniform float uTime, uHasVid;
+
+float hash(vec2 p){ vec3 p3 = fract(vec3(p.xyx)*.1031); p3 += dot(p3, p3.yzx+33.33); return fract((p3.x+p3.y)*p3.z); }
+float noise(vec2 p){ vec2 i=floor(p), f=fract(p); vec2 u=f*f*(3.-2.*f);
+  return mix(mix(hash(i),hash(i+vec2(1,0)),u.x), mix(hash(i+vec2(0,1)),hash(i+vec2(1,1)),u.x), u.y); }
+float fbm(vec2 p){ float s=0., a=.5; for(int i=0;i<4;i++){ s+=a*noise(p); p=p*2.03+vec2(13.7,7.1); a*=.5; } return s; }
+float Hh(vec2 uv){ return texture2D(uMask,uv).a + texture2D(uPile,uv).a*.65; }
+
+vec3 room(vec2 uv){
+  vec3 c = mix(vec3(.09,.11,.16), vec3(.20,.18,.20), smoothstep(1.,.15,uv.y));
+  vec2 d = uv-vec2(.68,.36);
+  c += vec3(.34,.20,.09)*exp(-9.*dot(d,d));
+  return c;
+}
+// camera look: BASE = contrast(1.08) saturate(1.05) brightness(1.05) (CSS filter order),
+// WHITE_BALANCE multiply rgb(238,245,255), SOFT = { skin: .2 (lighten), glow: .07 (screen) }
+const vec3 WB = vec3(238.,245.,255.)/255.;
+vec3 baseGrade(vec3 c){
+  c = clamp((c-.5)*1.08+.5, 0., 1.);                                   // contrast(1.08)
+  float l = dot(c, vec3(.2126,.7152,.0722));
+  c = clamp(mix(vec3(l), c, 1.05), 0., 1.);                            // saturate(1.05)
+  c = clamp(c*1.05, 0., 1.);                                           // brightness(1.05)
+  return c*WB;                                                         // white balance (multiply)
+}
+vec3 cam(vec2 uv){
+  if(uHasVid < .5) return room(uv);
+  vec2 q = vec2(.5) + (uv-.5)*uVS; q.x = 1.-q.x;
+  vec3 c = baseGrade(texture2D(uVid,q).rgb);                           // full-resolution, unblurred
+  // soft glow layer: ~1/4-size blur(3px) brightness(1.05), oval mask center 50%/42%, 12% -> 50%
+  vec2 o = uVTex*6.;
+  vec3 g = texture2D(uVid,q).rgb*.2;
+  g += (texture2D(uVid,q+vec2(o.x,0.)).rgb + texture2D(uVid,q-vec2(o.x,0.)).rgb
+      + texture2D(uVid,q+vec2(0.,o.y)).rgb + texture2D(uVid,q-vec2(0.,o.y)).rgb)*.12;
+  vec2 o2 = o*1.9;
+  g += (texture2D(uVid,q+o2).rgb + texture2D(uVid,q-o2).rgb
+      + texture2D(uVid,q+vec2(o2.x,-o2.y)).rgb + texture2D(uVid,q+vec2(-o2.x,o2.y)).rgb)*.08;
+  g = clamp(baseGrade(g)*1.05, 0., 1.);
+  float oval = 1. - smoothstep(.12, .5, length(uv - vec2(.5,.42)));
+  c = mix(c, max(c, g), .2*oval);                                      // lighten, alpha .2
+  c = mix(c, 1.-(1.-c)*(1.-g), .07*oval);                              // screen, alpha .07
+  return c;
+}
+
+void main(){
+  vec2 uv = v;
+  vec2 px = uv*uRes;
+  float m  = texture2D(uMask,uv).a;
+  float pl = texture2D(uPile,uv).a;
+
+  // thicker toward the bottom and the edges
+  float drift  = fbm(px*.0055 + 3.1);
+  float bottom = smoothstep(.5, 1., uv.y);
+  float ex     = abs(uv.x-.5)*2.;
+  float edge   = smoothstep(.72, 1., ex) + smoothstep(.10, 0., uv.y)*.6;
+  float tb = 1. + .5*bottom*(.55+.9*drift) + .3*edge;
+  float h  = m*tb + pl*.65;
+
+  // blurred mask gradient at two scales -> 3D relief
+  vec2 t1 = uTex*1.6, t2 = uTex*4.5;
+  float gx = (Hh(uv+vec2(t1.x,0.))-Hh(uv-vec2(t1.x,0.))) + .7*(Hh(uv+vec2(t2.x,0.))-Hh(uv-vec2(t2.x,0.)));
+  float gy = (Hh(uv+vec2(0.,t1.y))-Hh(uv-vec2(0.,t1.y))) + .7*(Hh(uv+vec2(0.,t2.y))-Hh(uv-vec2(0.,t2.y)));
+  // large-scale dome relief, only where snow is packed thick (snowman balls), not on the light drifts
+  vec2 t3 = uTex*14.;
+  float packAmt = smoothstep(.3, .55, pl);
+  gx += 1.3*packAmt*(texture2D(uPile,uv+vec2(t3.x,0.)).a - texture2D(uPile,uv-vec2(t3.x,0.)).a);
+  gy += 1.3*packAmt*(texture2D(uPile,uv+vec2(0.,t3.y)).a - texture2D(uPile,uv-vec2(0.,t3.y)).a);
+
+  // fluffy micro bumps
+  vec2 np = px*.05;
+  float f0 = fbm(np);
+  float fx = fbm(np+vec2(.1,0.)) - f0;
+  float fy = fbm(np+vec2(0.,.1)) - f0;
+
+  float cover = smoothstep(.12, .5, h);
+  vec3 N  = normalize(vec3(-gx*2.2 - fx*3.2, -gy*2.2 - fy*3.2, 1.));
+  vec3 L  = normalize(vec3(-.45,-.75,.55));
+  vec3 Hv = normalize(L + vec3(0.,0.,1.));
+  float dif   = clamp(dot(N,L), 0., 1.);
+  float shade = dif / L.z;
+
+  vec3 white   = vec3(.965,.975,1.);
+  vec3 shadowC = vec3(.58,.65,.78);
+  float b = (.22 + .78*shade) * (.94 + .08*drift + .05*f0);
+  vec3 snow = mix(shadowC, white, clamp(b,0.,1.)) + white*max(b-1.,0.)*.25;
+  snow = mix(snow, shadowC, .16*edge + .08*bottom*(1.-drift));          // soft blue-grey shadow in deep drifts
+  float ao = smoothstep(.05, .85, h);
+  snow *= mix(vec3(.70,.75,.86), vec3(1.), ao);                          // darker groove bottoms
+  float rim = smoothstep(.25, .9, length(vec2(gx,gy))) * smoothstep(.35, .75, h);
+  snow += vec3(.10,.10,.11)*rim;                                         // bright rims
+  float grain = hash(floor(px));
+  snow *= .955 + .07*grain;
+
+  // sparkles
+  vec2 cell = floor(px/3.5);
+  float r = hash(cell+17.);
+  vec2 sp = (fract(px/3.5) - .5 - (vec2(hash(cell+3.), hash(cell+9.))-.5)*.5)*3.5;
+  float tw = .5+.5*sin(uTime*(1.6+r*3.) + r*80.);
+  float spk = step(.9955, r) * tw*tw * smoothstep(1.3, 0., length(sp)) * smoothstep(.6, 1.2, shade);
+  snow += vec3(spk*1.3);
+
+  // wetness, droplets, fog on the glass
+  float w = smoothstep(.05, .9, texture2D(uWet,uv).a);
+  vec2 tw1 = uTex*2.;
+  float wx = texture2D(uWet,uv+vec2(tw1.x,0.)).a - texture2D(uWet,uv-vec2(tw1.x,0.)).a;
+  float wy = texture2D(uWet,uv+vec2(0.,tw1.y)).a - texture2D(uWet,uv-vec2(0.,tw1.y)).a;
+  vec3 Nw = normalize(vec3(-wx*3., -wy*3., 1.));
+  vec3 c = cam(uv - vec2(wx,wy)*.014);
+  float fog = smoothstep(.03, 1., texture2D(uFog,uv).a);
+  c = mix(c, vec3(.86,.89,.93), fog*.8);
+  c += vec3(.045,.05,.06)*(1.-uv.y);                                     // faint glass sheen
+  float specW = pow(clamp(dot(Nw,Hv),0.,1.), 60.)*w;
+  c += specW*.9 + w*.02;
+
+  // glossy, wet snow at melted edges
+  float specS = pow(clamp(dot(N,Hv),0.,1.), 70.)*w;
+  snow = mix(snow, snow*vec3(.80,.85,.93), w*.55) + specS*1.1;
+  snow = mix(snow, c*1.1 + .22, w*.2);
+
+  vec3 col = mix(c, snow, cover);
+  vec2 vd = uv-.5;
+  col *= 1. - .16*dot(vd,vd);
+  gl_FragColor = vec4(col, 1.);
+}`;
+
+let gl = null, prog = null, U = {}, vidTex = null, ctx2d = null;
+function initGL() {
+  try {
+    gl = glCanvas.getContext('webgl', { alpha: false, antialias: false, premultipliedAlpha: false, preserveDrawingBuffer: false, powerPreference: 'high-performance' });
+  } catch (e) { gl = null; }
+  if (!gl) return false;
+  try { if ('drawingBufferColorSpace' in gl) { gl.drawingBufferColorSpace = 'display-p3'; gl.unpackColorSpace = 'display-p3'; } } catch (e) {}
+  const sh = (type, src) => { const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s);
+    if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s)); return s; };
+  try {
+    prog = gl.createProgram();
+    gl.attachShader(prog, sh(gl.VERTEX_SHADER, VS)); gl.attachShader(prog, sh(gl.FRAGMENT_SHADER, FS));
+    gl.linkProgram(prog);
+    if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(prog));
+  } catch (e) { console.error(e); gl = null; return false; }
+  gl.useProgram(prog);
+  const buf = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
+  const loc = gl.getAttribLocation(prog, 'p'); gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
+  for (const n of ['uVid', 'uMask', 'uPile', 'uWet', 'uFog', 'uRes', 'uTex', 'uVS', 'uVTex', 'uTime', 'uHasVid']) U[n] = gl.getUniformLocation(prog, n);
+  gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+  gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+  const mk = () => { const t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([0, 0, 0, 255])); return t; };
+  vidTex = mk();
+  layers.forEach(L => L.tex = mk());
+  [vidTex, ...layers.map(L => L.tex)].forEach((t, i) => gl.uniform1i(U[['uVid', 'uMask', 'uPile', 'uWet', 'uFog'][i]], i));
+  return true;
+}
+
+function updateVideoScale() {
+  const vw = video.videoWidth, vh = video.videoHeight;
+  if (!vw || !vh) { vsx = vsy = 1; return; }
+  const As = W / H, Av = vw / vh;
+  if (Av > As) { vsx = As / Av; vsy = 1; } else { vsx = 1; vsy = Av / As; }
+}
+// landmark (normalized video coords) -> screen px, mirrored
+function toScreen(x, y) { const mx = 1 - x; return [(.5 + (mx - .5) / vsx) * W, (.5 + (y - .5) / vsy) * H]; }
+
+function renderGL() {
+  gl.viewport(0, 0, glCanvas.width, glCanvas.height);
+  const vidOK = hasVideo && video.readyState >= 2 && video.videoWidth > 0;
+  gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, vidTex);
+  if (vidOK) { try { gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, video); } catch (e) {} }
+  layers.forEach((L, i) => {
+    gl.activeTexture(gl.TEXTURE1 + i); gl.bindTexture(gl.TEXTURE_2D, L.tex);
+    if (L.dirty) { gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, L.c); L.dirty = false; }
+  });
+  gl.uniform2f(U.uRes, W, H);
+  gl.uniform2f(U.uTex, 1 / maskL.c.width, 1 / maskL.c.height);
+  gl.uniform2f(U.uVS, vsx, vsy);
+  gl.uniform2f(U.uVTex, 1 / (video.videoWidth || 640), 1 / (video.videoHeight || 480));
+  gl.uniform1f(U.uTime, T);
+  gl.uniform1f(U.uHasVid, vidOK ? 1 : 0);
+  gl.drawArrays(gl.TRIANGLES, 0, 3);
+}
+
+// 2D fallback when WebGL is unavailable
+let snowTex = null, snowTmp = null;
+function render2D() {
+  if (!ctx2d) {
+    ctx2d = glCanvas.getContext('2d');
+    if (!ctx2d) {   // canvas already holds a (failed) WebGL context: draw on a canvas behind it instead
+      const bg = document.createElement('canvas'); bg.style.pointerEvents = 'none';
+      glCanvas.parentNode.insertBefore(bg, glCanvas); glCanvas.style.opacity = '0';
+      ctx2d = bg.getContext('2d'); render2D.bg = bg;
+    }
+  }
+  if (render2D.bg && (render2D.bg.width !== glCanvas.width || render2D.bg.height !== glCanvas.height)) { render2D.bg.width = glCanvas.width; render2D.bg.height = glCanvas.height; }
+  const x = ctx2d, cw = glCanvas.width, ch = glCanvas.height;
+  if (!snowTex || snowTex.width !== cw) {
+    snowTex = document.createElement('canvas'); snowTex.width = cw; snowTex.height = ch;
+    const s = snowTex.getContext('2d'), id = s.createImageData(cw, ch);
+    for (let i = 0; i < id.data.length; i += 4) { const g = 236 + rand() * 19; id.data[i] = g - 6; id.data[i + 1] = g - 3; id.data[i + 2] = 255; id.data[i + 3] = 255; }
+    s.putImageData(id, 0, 0);
+    snowTmp = document.createElement('canvas'); snowTmp.width = cw; snowTmp.height = ch;
+  }
+  x.globalCompositeOperation = 'source-over';
+  if (hasVideo && video.readyState >= 2) {
+    x.save(); x.translate(cw, 0); x.scale(-1, 1); x.filter = 'contrast(1.08) saturate(1.05) brightness(1.05)';
+    const vw = video.videoWidth, vh = video.videoHeight, sw = vw * vsx, shh = vh * vsy;
+    x.drawImage(video, (vw - sw) / 2, (vh - shh) / 2, sw, shh, 0, 0, cw, ch); x.restore();
+  } else { x.fillStyle = '#1b2130'; x.fillRect(0, 0, cw, ch); }
+  const t = snowTmp.getContext('2d');
+  t.globalCompositeOperation = 'copy'; t.drawImage(snowTex, 0, 0);
+  t.globalCompositeOperation = 'destination-in'; t.drawImage(maskL.c, 0, 0, cw, ch);
+  x.drawImage(snowTmp, 0, 0);
+}
+function render() { if (gl) renderGL(); else render2D(); }
+
+// ---------------------------------------------------------------------------
+// agents: hands (camera) and the pointer share the same state shape
+// ---------------------------------------------------------------------------
+function newAgent() {
+  return { g: 'none', cand: 'none', candN: 0, fs: [0, 0, 0, 0, 0], fe: [0, 0, 0, 0, 0],
+    sp: null, cursor: null, palm: null, rawPalm: null, P: null, L: 0, speed: 0, strokeV: 0, trailV: 0,
+    path: [], travel: rand() * 100, lastWipe: null, lastWarm: null, charge: 0, warm: false, meltUntil: 0,
+    missing: 0, lastDet: 0, glitch: 0, oe: null };
+}
+const hands = new Map();
+const ptr = Object.assign(newAgent(), { isPtr: true, down: false, id: -1, moved: false, pos: null, start: null, visible: false, lastMoveT: 0 });
+const stats = { write: 0, wipe: 0, warm: 0, heart: 0 };
+
+function setGesture(a, g, cancel) {
+  if (a.g === g) return;
+  if (a.g === 'write') { if (a.isPtr) penUp(a); else liftPen(a); }
+  if (a.g === 'wipe') a.lastWipe = null;
+  if (a.g === 'palm') { a.charge = 0; a.warm = false; a.lastWarm = null; }
+  a.g = g; a.sp = null; a.oe = null; a.glitch = 0;
+}
+
+// --- writing --------------------------------------------------------------
+// ridge rings from each new stamp spill back into the groove just drawn; clear the recent trail on the pile layer
+function clearTrail(trail, width) {
+  if (trail.length < 2) return;
+  const c = pileL.x; c.globalCompositeOperation = 'destination-out'; c.globalAlpha = 1;
+  c.strokeStyle = 'rgba(0,0,0,.9)'; c.lineCap = c.lineJoin = 'round'; c.lineWidth = width;
+  c.beginPath(); c.moveTo(trail[0][0], trail[0][1]);
+  for (let i = 1; i < trail.length; i++) c.lineTo(trail[i][0], trail[i][1]);
+  c.stroke(); pileL.dirty = true;
+}
+function pushTrail(a, key, p, max) { const t = a[key] || (a[key] = []); t.push(p); if (t.length > max) t.shift(); return t; }
+function grooveStamp(a, x, y) {
+  pushTrail(a, 'gTrail', [x, y], 14);
+  const n = vnoise1(a.travel * .045) * .7 + vnoise1(a.travel * .17 + 50) * .3;
+  const r = writeR * (.84 + .3 * n);
+  const jx = (rand() - .5) * r * .3, jy = (rand() - .5) * r * .3;
+  softRing(pileL, x + jx, y + jy, r * .85, r * 2.0, .15);
+  softDisc(pileL, x, y, r * 1.1, 1, .3, 'destination-out');
+  softDisc(maskL, x + jx, y + jy, r, .92, .5, 'destination-out');
+}
+function crPt(p0, p1, p2, p3, t) {
+  const t2 = t * t, t3 = t2 * t;
+  const f = i => .5 * (2 * p1[i] + (-p0[i] + p2[i]) * t + (2 * p0[i] - 5 * p1[i] + 4 * p2[i] - p3[i]) * t2 + (-p0[i] + 3 * p1[i] - 3 * p2[i] + p3[i]) * t3);
+  return [f(0), f(1)];
+}
+function drawCR(a, p0, p1, p2, p3) {
+  const d = dist(p1, p2), n = Math.max(1, Math.ceil(d / (writeR * .3)));
+  for (let i = 1; i <= n; i++) { const q = crPt(p0, p1, p2, p3, i / n); a.travel += d / n; grooveStamp(a, q[0], q[1]); }
+  clearTrail(a.gTrail || [], writeR * 2.05);
+  stats.write += d;
+}
+function addWritePoint(a, x, y) {
+  const pts = a.path, last = pts[pts.length - 1];
+  if (last && Math.hypot(x - last[0], y - last[1]) < 1.5) return;
+  pts.push([x, y]);
+  const n = pts.length;
+  if (n === 1) grooveStamp(a, x, y);
+  else if (n === 3) drawCR(a, pts[0], pts[0], pts[1], pts[2]);
+  else if (n >= 4) drawCR(a, pts[n - 4], pts[n - 3], pts[n - 2], pts[n - 1]);
+  if (n > 6) pts.shift();
+}
+function penUp(a) {
+  const p = a.path, n = p.length;
+  if (n >= 2) drawCR(a, p[Math.max(0, n - 3)], p[n - 2], p[n - 1], p[n - 1]);
+  a.path = []; a.gTrail = [];
+}
+
+// --- wiping ---------------------------------------------------------------
+function wipeStamp(x, y, r) {
+  softRing(pileL, x, y, r * .8, r * 1.42, .085);
+  softDisc(pileL, x, y, r, 1, .25, 'destination-out');
+  softDisc(maskL, x, y, r, .96, .32, 'destination-out');
+  if (rand() < .45) { const an = rand() * TAU, rr = r * (1.02 + rand() * .12);
+    softDisc(pileL, x + Math.cos(an) * rr, y + Math.sin(an) * rr, r * (.1 + rand() * .14), .35, .6, 'source-over'); }
+}
+function wipeTo(a, x, y, v) {
+  const r = wipeR;
+  if (!a.lastWipe) { wipeStamp(x, y, r); a.lastWipe = [x, y]; a.wTrail = [[x, y]]; pileClip = true; return; }
+  const d = dist(a.lastWipe, [x, y]);
+  if (d < .5) return;
+  const n = Math.ceil(d / (r * .18));
+  const [ax, ay] = a.lastWipe;
+  for (let i = 1; i <= n; i++) wipeStamp(lerp(ax, x, i / n), lerp(ay, y, i / n), r);
+  clearTrail(pushTrail(a, 'wTrail', [x, y], 4), r * 1.85);
+  { const c = maskL.x; c.globalCompositeOperation = 'destination-out'; c.globalAlpha = 1;
+    c.strokeStyle = '#000'; c.lineCap = 'round'; c.lineWidth = r * 1.55;
+    c.beginPath(); c.moveTo(ax, ay); c.lineTo(x, y); c.stroke(); maskL.dirty = true; }
+  pileClip = true;
+  stats.wipe += d;
+  if (v > 260) {
+    const dx = (x - ax) / d, dy = (y - ay) / d;
+    const k = Math.min(5, 1 + Math.floor(v / 500 * rand() * 2));
+    for (let i = 0; i < k; i++) spawnClump(x, y, dx, dy, v, r);
+    if (rand() < .35) spawnPuff(x + dx * r * .9, y + dy * r * .9, dx * v * .08, dy * v * .08);
+  }
+  a.lastWipe = [x, y];
+}
+
+// --- warming --------------------------------------------------------------
+const PALM_IDX = [0, 1, 2, 5, 9, 13, 17];
+const CHAINS = [[1, 2, 3, 4], [5, 6, 7, 8], [9, 10, 11, 12], [13, 14, 15, 16], [17, 18, 19, 20]];
+const CHAIN_W = [1.08, .95, 1, .93, .8];
+const TEMPLATE = [[0, .55], [-.28, .35], [-.5, .1], [-.66, -.12], [-.78, -.32],
+  [-.3, -.42], [-.38, -.78], [-.43, -1.0], [-.47, -1.18],
+  [-.05, -.48], [-.06, -.9], [-.07, -1.14], [-.08, -1.34],
+  [.18, -.42], [.24, -.8], [.28, -1.02], [.31, -1.2],
+  [.38, -.3], [.48, -.58], [.54, -.76], [.58, -.92]];
+const melts = [];
+
+function startMelt(pts, cx, cy, L) {
+  const w = L * .27;
+  let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
+  for (const p of pts) { const qx = cx + (p[0] - cx) * 1.12, qy = cy + (p[1] - cy) * 1.12;
+    x0 = Math.min(x0, qx); y0 = Math.min(y0, qy); x1 = Math.max(x1, qx); y1 = Math.max(y1, qy); }
+  const pad = w * 1.2 + 6;
+  const lower = [];
+  for (const ch of CHAINS) for (const i of ch) if (pts[i][1] > cy) lower.push(pts[i]);
+  for (const i of PALM_IDX) if (pts[i][1] > cy) lower.push(pts[i]);
+  if (!lower.length) lower.push([cx, cy + L * .5]);
+  const nd = 6 + Math.floor(rand() * 5);
+  const dropT = Array.from({ length: nd }, () => .35 + rand() * 1.5).sort((a, b) => a - b);
+  melts.push({ pts: pts.map(p => [p[0], p[1]]), cx, cy, L, w, t: 0, dur: 1.1, bx: x0 - pad, by: y0 - pad, bw: x1 - x0 + pad * 2, bh: y1 - y0 + pad * 2, lower, dropT });
+  stats.warm++;
+  sfx.melt();
+}
+// draw a white shape into the scratch canvas, then composite that box onto a layer
+function tmpStamp(L, bx, by, bw, bh, draw, op, a) {
+  const t = tmpL.x;
+  const sx = Math.max(0, Math.floor(bx * MS)), sy = Math.max(0, Math.floor(by * MS));
+  const sw = Math.min(tmpL.c.width, Math.ceil((bx + bw) * MS)) - sx, shh = Math.min(tmpL.c.height, Math.ceil((by + bh) * MS)) - sy;
+  if (sw <= 0 || shh <= 0) return;
+  t.save(); t.setTransform(1, 0, 0, 1, 0, 0); t.clearRect(sx, sy, sw, shh); t.restore();
+  t.globalCompositeOperation = 'source-over'; t.globalAlpha = 1;
+  t.fillStyle = t.strokeStyle = '#fff'; t.lineCap = t.lineJoin = 'round';
+  draw(t);
+  const c = L.x; c.save(); c.setTransform(1, 0, 0, 1, 0, 0);
+  c.globalCompositeOperation = op; c.globalAlpha = a;
+  c.drawImage(tmpL.c, sx, sy, sw, shh, sx, sy, sw, shh);
+  c.restore(); L.dirty = true;
+}
+function drawHand(L, m, s, op, a, wm) {
+  tmpStamp(L, m.bx, m.by, m.bw, m.bh, t => {
+    const P = m.pts, cx = m.cx, cy = m.cy;
+    const X = i => cx + (P[i][0] - cx) * s, Y = i => cy + (P[i][1] - cy) * s;
+    const w = m.w * s * wm;
+    t.lineWidth = w;
+    if (m.kind === 'heart') {
+      t.beginPath(); P.forEach((q, k) => k ? t.lineTo(X(k), Y(k)) : t.moveTo(X(k), Y(k))); t.closePath(); t.fill(); t.stroke();
+      return;
+    }
+    t.beginPath(); PALM_IDX.forEach((i, k) => k ? t.lineTo(X(i), Y(i)) : t.moveTo(X(i), Y(i))); t.closePath(); t.fill(); t.stroke();
+    CHAINS.forEach((ch, ci) => { t.lineWidth = w * CHAIN_W[ci]; t.beginPath(); ch.forEach((i, k) => k ? t.lineTo(X(i), Y(i)) : t.moveTo(X(i), Y(i))); t.stroke(); });
+  }, op, a);
+}
+
+// --- heart window ---------------------------------------------------------
+const glows = [];
+let heartCapUntil = 0;
+const heart = { n: 0, miss: 99, armed: true, cool: 0, supUntil: 0 };
+// classic heart curve with the top dip at `top` and the point at `bottom`
+function heartPoly(top, bottom, ws) {
+  const hgt = dist(top, bottom), s = hgt / 22, sx = s * ws;
+  const ang = Math.atan2(bottom[0] - top[0], bottom[1] - top[1]), ca = Math.cos(ang), sa = Math.sin(ang);
+  const pts = [];
+  for (let i = 0; i < 96; i++) {
+    const t = i / 96 * TAU, st = Math.sin(t);
+    const lx = 16 * st * st * st * sx;
+    const ly = (-(13 * Math.cos(t) - 5 * Math.cos(2 * t) - 2 * Math.cos(3 * t) - Math.cos(4 * t)) + 5) * s;
+    pts.push([top[0] + lx * ca + ly * sa, top[1] - lx * sa + ly * ca]);
+  }
+  return pts;
+}
+function startHeart(poly) {
+  let cx = 0, cy = 0; for (const q of poly) { cx += q[0] / poly.length; cy += q[1] / poly.length; }
+  let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
+  for (const q of poly) { x0 = Math.min(x0, q[0]); y0 = Math.min(y0, q[1]); x1 = Math.max(x1, q[0]); y1 = Math.max(y1, q[1]); }
+  const size = Math.max(x1 - x0, y1 - y0), w = size * .045, pad = size * .12 + w * 1.5 + 8;
+  const lower = poly.filter(q => q[1] > cy + size * .1);
+  const dropT = Array.from({ length: 8 + Math.floor(rand() * 5) }, () => .45 + rand() * 1.8).sort((a, b) => a - b);
+  melts.push({ kind: 'heart', pts: poly, cx, cy, L: size, w, t: 0, dur: 1.3, bx: x0 - pad, by: y0 - pad, bw: x1 - x0 + pad * 2, bh: y1 - y0 + pad * 2, lower, dropT });
+  glows.push({ poly, cx, cy, size, t: 0 });
+  if (glows.length > 4) glows.shift();
+  heartCapUntil = T + 4.5; stats.heart++;
+  sfx.melt(); sfx.chime();
+}
+function isHeart(A, B) {
+  const L = (dist(A[0], A[9]) + dist(B[0], B[9])) / 2;
+  const iMid = [(A[8][0] + B[8][0]) / 2, (A[8][1] + B[8][1]) / 2], tMid = [(A[4][0] + B[4][0]) / 2, (A[4][1] + B[4][1]) / 2];
+  const hgt = dist(iMid, tMid) || 1;
+  return dist(A[8], B[8]) < L * .75 && dist(A[4], B[4]) < L * .75   // index tips touch, thumb tips touch
+    && hgt > L * .55 && (tMid[1] - iMid[1]) / hgt > .6               // thumbs below the index tips
+    && Math.abs(A[0][0] - B[0][0]) > L * .7;                         // one hand on each side
+}
+function heartFromHands(A, B) {
+  const iMid = [(A[8][0] + B[8][0]) / 2, (A[8][1] + B[8][1]) / 2], tMid = [(A[4][0] + B[4][0]) / 2, (A[4][1] + B[4][1]) / 2];
+  const d = dist(iMid, tMid) || 1, hgt = d * 1.1;
+  const bottom = [iMid[0] + (tMid[0] - iMid[0]) / d * hgt, iMid[1] + (tMid[1] - iMid[1]) / d * hgt];
+  const span = Math.max(dist(A[5], B[5]), dist(A[6], B[6])) * 1.15;
+  startHeart(heartPoly(iMid, bottom, clamp(span / (32 * hgt / 22), .85, 1.35)));
+}
+function heartAtCenter() {
+  const hgt = minDim * .4;
+  startHeart(heartPoly([W / 2, H * .5 - hgt * .42], [W / 2, H * .5 + hgt * .58], 1.05));
+}
+
+// --- snowman: stack two fists ------------------------------------------------
+// the fists mark the middle ball (lower fist) and the head (upper fist); the big bottom ball goes below
+const SNOW_HOLD = 14;                       // detection frames (~0.45s) the stacked fists must hold
+const snowS = { n: 0, miss: 99, armed: true, cool: 0, mid: null, R: 0 };
+const snowmen = [];
+let snowCapUntil = 0;
+function isFist(h) { return h.fs[1] < .35 && h.fs[2] < .35 && h.fs[3] < .35 && h.fs[4] < .35; }
+function fistsStacked(A, B) {
+  const L = (A.L + B.L) / 2, dx = Math.abs(A.palm[0] - B.palm[0]), dy = Math.abs(A.palm[1] - B.palm[1]);
+  return dx < L * .9 && dy > L * .5 && dy < L * 3.2;
+}
+function cutRing(L, x, y, r0, r1, a) {
+  const c = L.x; c.globalCompositeOperation = 'destination-out'; c.globalAlpha = 1;
+  const g = c.createRadialGradient(x, y, r0, x, y, r1);
+  g.addColorStop(0, 'rgba(0,0,0,0)'); g.addColorStop(.45, `rgba(0,0,0,${a})`); g.addColorStop(1, 'rgba(0,0,0,0)');
+  c.fillStyle = g; c.beginPath(); c.arc(x, y, r1, 0, TAU); c.fill(); L.dirty = true;
+}
+// a packed ball of snow: outline groove, solid snow inside, domed relief (lit from the top-left)
+function stampBall(x, y, r, sy = 1, ang = 0) {
+  for (const L of [maskL, pileL]) { L.x.save(); L.x.translate(x, y); L.x.rotate(ang); L.x.scale(1, sy); }
+  cutRing(maskL, 0, 0, r * .9, r * 1.13, .92);
+  cutRing(pileL, 0, 0, r * .85, r * 1.2, 1);
+  softDisc(maskL, 0, 0, r * .96, 1, .08, 'source-over');
+  softDisc(pileL, 0, 0, r * .97, 1, .05, 'destination-out');
+  const c = pileL.x; c.globalCompositeOperation = 'source-over'; c.globalAlpha = 1;
+  const g = c.createRadialGradient(-r * .25, -r * .3, r * .05, 0, 0, r * .97);
+  g.addColorStop(0, 'rgba(255,255,255,.95)'); g.addColorStop(.55, 'rgba(255,255,255,.75)');
+  g.addColorStop(.85, 'rgba(255,255,255,.42)'); g.addColorStop(1, 'rgba(255,255,255,.12)');
+  c.fillStyle = g; c.beginPath(); c.arc(0, 0, r * .97, 0, TAU); c.fill();
+  for (const L of [maskL, pileL]) L.x.restore();
+  maskL.dirty = pileL.dirty = true; pileClip = true;
+  for (let i = 0; i < 6; i++) { const a = rand() * TAU; spawnPuff(x + Math.cos(a) * r, y + Math.sin(a) * r * sy, Math.cos(a) * 40, Math.sin(a) * 40); }
+}
+// every snowman gets a random look: body shape, hat, neckwear, face, arms, buttons
+// pastel yarns (keys kept from the original palette): rose pink, mint, butter, powder blue
+const SMC = { red: '#f0a9c4', green: '#9fd0b8', mustard: '#f4d58d', navy: '#9cbfe3', brown: '#7a6a72' };
+const pick = a => a[Math.floor(rand() * a.length)];
+let lastLook = '', bodyBag = [], hatBag = [];
+function snowmanStyle() {
+  // shuffled bags so every body shape and hat comes around before any repeats
+  if (!bodyBag.length) { bodyBag = ['classic', 'two', 'tall', 'chubby', 'melt'].sort(() => rand() - .5); if (bodyBag[0] === lastLook) bodyBag.push(bodyBag.shift()); }
+  const body = bodyBag.shift(); lastLook = body;
+  if (!hatBag.length) hatBag = ['top', 'bucket', 'beanie', 'earmuffs', 'none'].sort(() => rand() - .5);
+  const hat = body === 'melt' ? 'beanie' : hatBag.shift();
+  const hatCol = pick(['red', 'green', 'mustard', 'navy']);
+  const neck = body === 'melt' ? 'none' : pick(['scarf', 'scarf', 'bow', 'none']);
+  const neckCol = pick(['red', 'green', 'mustard', 'navy'].filter(c => c !== hatCol));
+  const nose = body === 'melt' ? 'side' : pick(['carrot', 'carrot', 'nub']);
+  let mouth = body === 'melt' ? 'none' : pick(['coal', 'smile', 'open', 'none']);
+  if (nose === 'nub' && mouth === 'none') mouth = 'smile';
+  const arms = body === 'melt' ? 'none' : pick(['sticks', 'up', 'none']);
+  const buttons = body === 'melt' ? 'none' : body === 'tall' ? 'brown' : pick(['coal', 'brown', 'none']);
+  return { body, hat, hatCol, neck, neckCol, nose, mouth, arms, buttons };
+}
+// body specs: radii (bottom -> head) relative to the head-to-torso spacing, and how much the balls overlap
+const BODIES = {
+  classic: { r: [.905, .679, .498], ov: .85 },
+  two:     { r: [.8, .52], ov: .84 },
+  tall:    { r: [.72, .42, .38, .5], ov: .82 },
+  chubby:  { r: [.78, .6], ov: .74 },
+  melt:    { r: [.6], ov: 1, puddle: true }
+};
+function makeSnowman(head, mid, center) {
+  const st = snowmanStyle(), B = BODIES[st.body];
+  let d = dist(head, mid) || 1;
+  const u = [(head[0] - mid[0]) / d, (head[1] - mid[1]) / d];          // "up"
+  const down = [-u[0], -u[1]], rgt = [-u[1], u[0]];
+  if (center) d = center;
+  // layout in units of d, from the bottom ball (local origin) upward
+  const n = B.r.length, k = n > 1 ? 1 / ((B.r[n - 1] + B.r[n - 2]) * B.ov) : 1.5;
+  const R = B.r.map(r => r * k), ys = [0];
+  for (let i = 1; i < n; i++) ys.push(ys[i - 1] - (R[i - 1] + R[i]) * B.ov);
+  let rh = R[n - 1], yh = ys[n - 1];
+  let bottom = R[0];
+  if (B.puddle) { yh = -rh * .78; bottom = rh * .5; }
+  const hatH = st.hat === 'top' || st.hat === 'beanie' || st.hat === 'bucket' ? rh * 1.15 : rh * .2;
+  const tot = bottom - (yh - rh - hatH);                                  // height in units of d
+  d = Math.min(d, H * (center ? .68 : .85) / tot);   // centred ones stay clear of the caption
+  const S = v => v * d;
+  rh = S(rh); yh = S(yh); bottom = S(bottom);
+  const Rs = R.map(S), Ys = ys.map(S);
+  let o;
+  if (center) o = [W / 2, H * .84 - bottom];
+  else {
+    o = [head[0] - yh * down[0], head[1] - yh * down[1]];
+    const by = o[1] + bottom * Math.abs(down[1]);                          // keep the base on screen
+    if (by > H * .98) o[1] -= by - H * .98;
+  }
+  const W2 = (lx, ly) => [o[0] + lx * rgt[0] + ly * down[0], o[1] + lx * rgt[1] + ly * down[1]];
+  const ang = Math.atan2(rgt[1], rgt[0]);
+  const balls = B.puddle
+    ? [{ c: W2(0, 0), r: rh * 1.75, sy: .3, ang, t0: 0 }, { c: W2(0, yh), r: rh, t0: .25 }]
+    : Rs.map((r, i) => ({ c: W2(0, Ys[i]), r, t0: i * .22 }));
+  balls.forEach(b => b.done = false);
+  const t1 = balls[balls.length - 1].t0 + .3;
+  const it = (kd, x, y, t0, props) => Object.assign({ k: kd, x, y, t0: t1 + t0, fall: null }, props);
+  const items = [];
+  // torso: the ball under the head
+  const ti = B.puddle ? -1 : n - 2, rt = ti >= 0 ? Rs[ti] : 0, yt = ti >= 0 ? Ys[ti] : 0;
+  if (st.buttons !== 'none') {
+    const bc = st.buttons === 'coal' ? 'coal' : 'btn';
+    if (st.body === 'tall') for (let i = 1; i < n - 1; i++) items.push(it(bc, 0, Ys[i] + Rs[i] * .1, i * .05, { r: Rs[i] * .13 }));
+    else for (const f of [-.42, 0, .42]) items.push(it(bc, 0, yt + rt * f, .05 + f * .1, { r: rt * .085 }));
+  }
+  if (st.arms !== 'none') {
+    const up = st.arms === 'up' ? 1 : 0, ay = yt - rt * (st.body === 'two' || st.body === 'chubby' ? .25 : .12);
+    items.push(it('arm', -rt * .84, ay, .17, { dir: -1, len: rt * 1.2, up }), it('arm', rt * .84, ay, .21, { dir: 1, len: rt * 1.2, up }));
+  }
+  if (st.neck === 'scarf') items.push(it('scarf', 0, yh + rh * .86, .3, { w: rh * 2.05, h: rh * .34, col: SMC[st.neckCol] }));
+  if (st.neck === 'bow') items.push(it('bow', 0, yh + rh * .9, .3, { s: rh * .42, col: SMC[st.neckCol] }));
+  const eyeY = yh - rh * (st.hat === 'beanie' ? .02 : .16), ex = st.body === 'melt' ? rh * .2 : 0;
+  const eyeK = st.mouth === 'smile' || st.mouth === 'open' || st.nose === 'nub' ? 'btn' : 'coal';
+  items.push(it(eyeK, ex - rh * .3, eyeY, .4, { r: rh * .09 }), it(eyeK, ex + rh * .3, eyeY, .43, { r: rh * .09 }));
+  const noseY = eyeY + rh * .24;
+  if (st.nose === 'carrot') items.push(it('carrot', rh * .02, noseY, .53, { len: rh * .62, w: rh * .17 }));
+  if (st.nose === 'side') items.push(it('carrot', -rh * .05, noseY + rh * .05, .53, { len: rh * .85, w: rh * .22, flip: true }));
+  if (st.nose === 'nub') items.push(it('nub', 0, noseY - rh * .04, .53, { s: rh * .13 }));
+  const mY = noseY + rh * .2;
+  if (st.mouth === 'coal') [0, 1, 2, 3, 4].forEach(i => { const t = (-.5 + i / 4) * 1.35; items.push(it('coal', Math.sin(t) * rh * .42, mY - rh * .12 + Math.cos(t) * rh * .22, .6 + i * .04, { r: rh * .055 })); });
+  if (st.mouth === 'smile') items.push(it('smile', 0, mY, .6, { s: rh * .26 }));
+  if (st.mouth === 'open') items.push(it('mouth', 0, mY - rh * .02, .6, { s: rh * .17 }));
+  if (st.hat === 'top') items.push(it('hat', 0, yh - rh * .8, .85, { s: rh, cy: rh * .45 }));
+  if (st.hat === 'bucket') items.push(it('bucket', 0, yh - rh * .72, .85, { s: rh, cy: rh * .4, col: SMC[st.hatCol] }));
+  if (st.hat === 'beanie') items.push(it('beanie', 0, yh - rh * .42, .85, { s: rh, cy: rh * .3, col: SMC[st.body === 'melt' ? 'red' : st.hatCol] }));
+  if (st.hat === 'earmuffs') items.push(it('muffs', 0, yh, .85, { s: rh, col: SMC[st.hatCol] }));
+  snowmen.push({ o, rgt, down, balls, items, t: 0, W2, body: st.body });
+  if (snowmen.length > 4) dropSnowman(snowmen[0]);
+  snowCapUntil = T + 4.5;
+}
+function snowmanAtCenter() {
+  makeSnowman([W / 2, 0], [W / 2, 1], Math.min(H * .155, minDim * .28));
+}
+function detachItem(sm, it) {
+  const [wx, wy] = sm.W2(it.x, it.y);
+  it.fall = { x: wx, y: wy, vx: (rand() - .5) * 80, vy: -30 - rand() * 60, rot: Math.atan2(sm.rgt[1], sm.rgt[0]), vr: (rand() - .5) * 5, t: 0 };
+}
+function dropSnowman(sm) { for (const it of sm.items) if (!it.fall) detachItem(sm, it); sm.dropped = true; }
+let snowCheckT = 0;
+function updateSnowmen(dt) {
+  const checkNow = (snowCheckT += dt) > .4;
+  if (checkNow) snowCheckT = 0;
+  for (let k = snowmen.length - 1; k >= 0; k--) {
+    const sm = snowmen[k]; sm.t += dt;
+    for (const b of sm.balls) if (!b.done && sm.t >= b.t0) { b.done = true; stampBall(b.c[0], b.c[1], b.r, b.sy || 1, b.ang || 0); sfx.pack(); }
+    for (const it of sm.items) {
+      if (it.fall) { const f = it.fall; f.t += dt; f.vy += 900 * dt; f.x += f.vx * dt; f.y += f.vy * dt; f.rot += f.vr * dt; continue; }
+      if (!it.popped && sm.t >= it.t0) { it.popped = true; if (it.k !== 'coal' || rand() < .4) sfx.pip(); }
+      // accessories fall off once the snow under them has been wiped or melted away
+      if (checkNow && it.popped && sm.t > it.t0 + .4) {
+        const [wx, wy] = sm.W2(it.k === 'arm' ? it.x * .95 : it.x, it.y + (it.cy || 0));
+        const mx = Math.floor(wx * MS), my = Math.floor(wy * MS);
+        if (mx < 0 || my < 0 || mx >= maskL.c.width || my >= maskL.c.height) continue;
+        if (maskL.x.getImageData(mx, my, 1, 1).data[3] < 90) detachItem(sm, it);
+      }
+    }
+    sm.items = sm.items.filter(it => !it.fall || (it.fall.t < 1.6 && it.fall.y < H + 80));
+    if (!sm.items.length && sm.t > 2) snowmen.splice(k, 1);
+  }
+}
+
+// --- snowman accessories (drawn on the overlay, in the snowman's local frame) ---
+function drawItem(x, it) {
+  x.shadowColor = 'rgba(110,100,125,.3)'; x.shadowBlur = 4; x.shadowOffsetY = 2;
+  if (it.k === 'coal') {
+    const r = it.r, g = x.createRadialGradient(-r * .3, -r * .35, r * .1, 0, 0, r);
+    g.addColorStop(0, '#7d7480'); g.addColorStop(1, '#4a424e');
+    x.fillStyle = g; x.beginPath(); x.arc(0, 0, r, 0, TAU); x.fill();
+    x.shadowColor = 'transparent'; x.fillStyle = 'rgba(255,255,255,.35)'; x.beginPath(); x.arc(-r * .35, -r * .35, r * .22, 0, TAU); x.fill();
+  } else if (it.k === 'carrot') {
+    const L = it.len, w = it.w;
+    if (it.flip) x.scale(-1, 1);
+    x.rotate(.12);
+    const g = x.createLinearGradient(0, -w / 2, 0, w / 2); g.addColorStop(0, '#ffc49a'); g.addColorStop(1, '#f19a6a');
+    x.fillStyle = g; x.beginPath(); x.moveTo(0, -w / 2); x.lineTo(L, 0); x.lineTo(0, w / 2); x.quadraticCurveTo(-w * .3, 0, 0, -w / 2); x.fill();
+    x.shadowColor = 'transparent'; x.strokeStyle = 'rgba(150,60,10,.55)'; x.lineWidth = Math.max(.8, w * .06);
+    for (const f of [.3, .55, .75]) { x.beginPath(); x.moveTo(L * f, -w * .5 * (1 - f) * .9); x.lineTo(L * f + w * .12, w * .5 * (1 - f) * .3); x.stroke(); }
+  } else if (it.k === 'arm') {
+    const L = it.len, dir = it.dir;
+    x.strokeStyle = '#a58b80'; x.lineCap = 'round'; x.lineJoin = 'round'; x.lineWidth = Math.max(2, L * .055);
+    if (it.up) x.rotate(-dir * .45);
+    x.beginPath(); x.moveTo(0, 0); x.lineTo(dir * L * .55, -L * .2); x.lineTo(dir * L, -L * .38); x.stroke();
+    x.lineWidth = Math.max(1.5, L * .035);
+    x.beginPath(); x.moveTo(dir * L * .55, -L * .2); x.lineTo(dir * L * .68, -L * .42); x.stroke();
+    x.beginPath(); x.moveTo(dir * L * .9, -L * .34); x.lineTo(dir * L * 1.05, -L * .3); x.moveTo(dir * L * .9, -L * .34); x.lineTo(dir * L * .98, -L * .5); x.stroke();
+  } else if (it.k === 'scarf') {
+    const w = it.w, h = it.h;
+    // tail first (behind the band)
+    x.save(); x.translate(w * .22, h * .2); x.rotate(-.12);
+    const sc = it.col || '#f0a9c4';
+    x.fillStyle = sc; x.beginPath(); x.roundRect ? x.roundRect(-h * .4, 0, h * .8, h * 2.6, h * .2) : x.rect(-h * .4, 0, h * .8, h * 2.6); x.fill();
+    x.shadowColor = 'transparent'; x.fillStyle = 'rgba(245,232,214,.9)'; x.fillRect(-h * .4, h * 1.5, h * .8, h * .22); x.fillRect(-h * .4, h * 1.95, h * .8, h * .22);
+    x.strokeStyle = sc; x.lineWidth = Math.max(1, h * .08);
+    for (let i = 0; i < 4; i++) { const fx = -h * .3 + i * h * .2; x.beginPath(); x.moveTo(fx, h * 2.6); x.lineTo(fx, h * 2.95); x.stroke(); }
+    x.restore();
+    const g = x.createLinearGradient(0, -h / 2, 0, h / 2); g.addColorStop(0, it.col ? shade(it.col, 1.12) : '#dd3a44'); g.addColorStop(1, it.col ? shade(it.col, .8) : '#a51f2a');
+    x.fillStyle = g; x.beginPath(); x.ellipse(0, 0, w / 2, h / 2, 0, 0, TAU); x.fill();
+    x.shadowColor = 'transparent'; x.strokeStyle = 'rgba(245,232,214,.85)'; x.lineWidth = Math.max(1, h * .14);
+    for (const f of [-.25, .2]) { x.beginPath(); x.moveTo(w * f - h * .15, -h * .42); x.lineTo(w * f + h * .15, h * .42); x.stroke(); }
+  } else if (it.k === 'hat') {
+    const s = it.s;
+    x.rotate(-.12);
+    x.fillStyle = '#8e8b96'; x.beginPath(); x.ellipse(0, 0, s * .78, s * .13, 0, 0, TAU); x.fill();
+    x.fillRect(-s * .48, -s * .85, s * .96, s * .85);
+    x.shadowColor = 'transparent';
+    x.fillStyle = '#f0a9c4'; x.fillRect(-s * .48, -s * .3, s * .96, s * .17);
+    x.fillStyle = 'rgba(255,255,255,.1)'; x.fillRect(-s * .4, -s * .82, s * .12, s * .5);
+  } else if (it.k === 'btn') {                       // flat brown dot (eyes / buttons)
+    x.shadowBlur = 2; x.shadowOffsetY = 1; x.fillStyle = '#6e5f68'; x.beginPath(); x.arc(0, 0, it.r * .85, 0, TAU); x.fill();
+  } else if (it.k === 'nub') {                       // tiny orange nose
+    const s = it.s; x.fillStyle = '#f7a982'; x.beginPath(); x.moveTo(-s, -s * .45); x.lineTo(s, -s * .45); x.lineTo(0, s * .9); x.closePath(); x.fill();
+  } else if (it.k === 'smile') {
+    const s = it.s; x.shadowBlur = 1; x.strokeStyle = '#6e5f68'; x.lineCap = 'round'; x.lineWidth = Math.max(1.5, s * .18);
+    x.beginPath(); x.arc(0, -s * .55, s, Math.PI * .22, Math.PI * .78); x.stroke();
+  } else if (it.k === 'mouth') {                     // open red mouth
+    const s = it.s; x.fillStyle = '#ee8fae'; x.beginPath(); x.moveTo(-s, -s * .35); x.quadraticCurveTo(0, -s * .55, s, -s * .35); x.lineTo(0, s * .75); x.closePath(); x.fill();
+  } else if (it.k === 'bow') {
+    const s = it.s; x.fillStyle = it.col;
+    x.beginPath(); x.moveTo(0, 0); x.lineTo(-s * 1.3, -s * .6); x.quadraticCurveTo(-s * 1.45, 0, -s * 1.3, s * .6); x.closePath(); x.fill();
+    x.beginPath(); x.moveTo(0, 0); x.lineTo(s * 1.3, -s * .6); x.quadraticCurveTo(s * 1.45, 0, s * 1.3, s * .6); x.closePath(); x.fill();
+    x.shadowColor = 'transparent'; x.fillStyle = shade(it.col, .8); x.beginPath(); x.ellipse(0, 0, s * .3, s * .38, 0, 0, TAU); x.fill();
+  } else if (it.k === 'bucket') {                    // upside-down bucket
+    const s = it.s; x.rotate(-.1);
+    x.fillStyle = it.col; x.beginPath(); x.moveTo(-s * .62, 0); x.lineTo(-s * .46, -s * .78); x.lineTo(s * .46, -s * .78); x.lineTo(s * .62, 0); x.closePath(); x.fill();
+    x.shadowColor = 'transparent'; x.fillStyle = shade(it.col, .82); x.fillRect(-s * .66, -s * .12, s * 1.32, s * .16);
+    x.fillStyle = 'rgba(255,255,255,.14)'; x.fillRect(-s * .38, -s * .7, s * .1, s * .5);
+  } else if (it.k === 'beanie') {                    // knit hat with a pompom
+    const s = it.s, c = it.col; x.rotate(.06);
+    x.fillStyle = c; x.beginPath(); x.ellipse(0, 0, s * .86, s * .92, 0, Math.PI, TAU); x.fill();
+    x.shadowColor = 'transparent'; x.strokeStyle = shade(c, .78); x.lineWidth = Math.max(1, s * .05); x.lineCap = 'round';
+    for (let i = -3; i <= 3; i++) { const fx = i * s * .2; x.beginPath(); x.moveTo(fx, -s * .05); x.quadraticCurveTo(fx * 1.02, -s * .5, fx * .55, -s * .8 * Math.sqrt(1 - Math.pow(i / 4.2, 2))); x.stroke(); }
+    x.fillStyle = shade(c, .9); x.beginPath(); x.roundRect ? x.roundRect(-s * .95, -s * .12, s * 1.9, s * .3, s * .1) : x.rect(-s * .95, -s * .12, s * 1.9, s * .3); x.fill();
+    x.strokeStyle = shade(c, .72); for (let i = -8; i <= 8; i += 2) { x.beginPath(); x.moveTo(i * s * .105, -s * .08); x.lineTo(i * s * .105, s * .14); x.stroke(); }
+    x.shadowColor = 'rgba(110,100,120,.35)'; x.shadowBlur = 3; x.fillStyle = '#fdfcff'; x.beginPath(); x.arc(0, -s * .95, s * .2, 0, TAU); x.fill();
+  } else if (it.k === 'muffs') {                     // earmuffs
+    const s = it.s, c = it.col;
+    x.strokeStyle = shade(c, .8); x.lineWidth = Math.max(2, s * .09); x.lineCap = 'round';
+    x.beginPath(); x.arc(0, 0, s * 1.04, Math.PI * 1.08, Math.PI * 1.92); x.stroke();
+    for (const sx of [-1, 1]) { x.fillStyle = c; x.beginPath(); x.ellipse(sx * s * .96, -s * .02, s * .22, s * .3, 0, 0, TAU); x.fill(); }
+    x.shadowColor = 'transparent'; x.fillStyle = 'rgba(255,255,255,.16)';
+    for (const sx of [-1, 1]) { x.beginPath(); x.ellipse(sx * s * .96 - s * .06, -s * .1, s * .07, s * .12, 0, 0, TAU); x.fill(); }
+  }
+}
+function shade(hex, f) {
+  const n = parseInt(hex.slice(1), 16), c = [n >> 16, (n >> 8) & 255, n & 255].map(v => Math.max(0, Math.min(255, Math.round(v * f))));
+  return `rgb(${c[0]},${c[1]},${c[2]})`;
+}
+function drawSnowmen(x) {
+  for (const sm of snowmen) for (const it of sm.items) {
+    x.save();
+    if (it.fall) {
+      const f = it.fall; x.globalAlpha = Math.max(0, 1 - f.t / 1.6);
+      x.translate(f.x, f.y); x.rotate(f.rot);
+    } else {
+      if (!it.popped) { x.restore(); continue; }
+      const p = Math.min(1, (sm.t - it.t0) / .28), sc = 1 + 2.2 * Math.pow(p - 1, 3) + 1.2 * Math.pow(p - 1, 2);   // ease-out-back
+      x.translate(sm.o[0], sm.o[1]); x.transform(sm.rgt[0], sm.rgt[1], sm.down[0], sm.down[1], 0, 0);
+      x.translate(it.x, it.y); x.scale(sc, sc);
+    }
+    drawItem(x, it);
+    x.restore();
+  }
+}
+
+function updateMelts(dt) {
+  for (let k = melts.length - 1; k >= 0; k--) {
+    const m = melts[k];
+    m.t += dt;
+    const p = Math.min(1, m.t / m.dur), e = 1 - Math.pow(1 - p, 3);
+    const s = .3 + .7 * e;
+    if (m.t <= m.dur + .15) {
+      drawHand(maskL, m, s, 'destination-out', .26, 1);
+      drawHand(maskL, m, s * 1.035, 'destination-out', .07, 1.35);
+      drawHand(pileL, m, s * 1.04, 'destination-out', .3, 1.3);
+      drawHand(wetL, m, s * 1.07, 'source-over', .13, 1.4);
+      drawHand(wetL, m, s * .9, 'destination-out', .16, .75);
+      wetL.active = T + 8;
+    }
+    if (m.t < .65) { drawHand(fogL, m, s, 'source-over', .15, 1.15); fogL.active = T + 4; }
+    while (m.dropT.length && m.t >= m.dropT[0]) {
+      m.dropT.shift();
+      const q = m.lower[Math.floor(rand() * m.lower.length)];
+      const qx = m.cx + (q[0] - m.cx) * s, qy = m.cy + (q[1] - m.cy) * s;
+      spawnDrop(qx + (rand() - .5) * m.w, qy + m.w * .5, 1.6 + rand() * 1.8);
+    }
+    if (m.t > 1.9 && !m.dropT.length) melts.splice(k, 1);
+  }
+}
+function warmTo(a, c) {
+  if (!a.lastWarm) { a.lastWarm = [c[0], c[1]]; return; }
+  const d = dist(a.lastWarm, c);
+  if (d < 3) return;
+  const r = a.L * .62, n = Math.ceil(d / (r * .22));
+  const [ax, ay] = a.lastWarm;
+  for (let i = 1; i <= n; i++) {
+    const x = lerp(ax, c[0], i / n), y = lerp(ay, c[1], i / n);
+    softDisc(maskL, x, y, r, .5, .45, 'destination-out');
+    softDisc(pileL, x, y, r * 1.05, .6, .4, 'destination-out');
+    softRing(wetL, x, y, r * .78, r * 1.15, .12);
+    softDisc(fogL, x, y, r * .9, .06, .6, 'source-over');
+  }
+  wetL.active = T + 8; fogL.active = T + 4;
+  if (rand() < d / (r * 2.2)) spawnDrop(c[0] + (rand() - .5) * r * 1.3, c[1] + r * .82, 1.4 + rand() * 1.6);
+  a.trailV = Math.max(a.trailV, a.speed);
+  a.lastWarm = [c[0], c[1]];
+}
+
+// ---------------------------------------------------------------------------
+// particles: droplets, clumps, puffs, flakes
+// ---------------------------------------------------------------------------
+const drops = [], parts = [];
+let flakes = [];
+function spawnDrop(x, y, r) {
+  if (drops.length > 80) return;
+  drops.push({ x, y, r, vy: 0, wob: rand() * TAU, stick: .15 + rand() * .7, life: 0, max: 3 + rand() * 4, drift: (rand() - .5) * 10 });
+}
+function updateDrops(dt) {
+  for (let i = drops.length - 1; i >= 0; i--) {
+    const d = drops[i];
+    d.life += dt;
+    const px = d.x, py = d.y;
+    if (d.stick > 0) { d.stick -= dt; d.r = Math.min(4.2, d.r + dt * .5); }
+    else {
+      d.vy = Math.min(d.vy + (30 + d.r * 22) * dt, 45 + d.r * 26);
+      if (rand() < dt * .7) { d.stick = rand() * .35; d.vy *= .25; }
+      d.x += (Math.sin(d.life * 3.1 + d.wob) * 7 + d.drift) * dt;
+      d.y += d.vy * dt;
+      d.r -= dt * .14;
+      const wc = wetL.x; wc.globalCompositeOperation = 'source-over'; wc.globalAlpha = 1;
+      wc.strokeStyle = 'rgba(255,255,255,.6)'; wc.lineCap = 'round'; wc.lineWidth = d.r * 1.25;
+      wc.beginPath(); wc.moveTo(px, py); wc.lineTo(d.x, d.y); wc.stroke(); wetL.dirty = true; wetL.active = T + 8;
+      const mc = maskL.x; mc.globalCompositeOperation = 'destination-out'; mc.globalAlpha = 1;
+      mc.strokeStyle = 'rgba(0,0,0,.24)'; mc.lineCap = 'round'; mc.lineWidth = d.r * 1.35;
+      mc.beginPath(); mc.moveTo(px, py); mc.lineTo(d.x, d.y); mc.stroke(); maskL.dirty = true;
+    }
+    if (d.y > H + 10 || d.life > d.max || d.r < .7) drops.splice(i, 1);
+  }
+}
+function spawnClump(x, y, dx, dy, v, r) {
+  if (parts.length > 160) return;
+  const side = rand() < .5 ? -1 : 1, px = -dy * side, py = dx * side;
+  const ox = x + dx * r * .85 + px * r * (.4 + rand() * .6), oy = y + dy * r * .85 + py * r * (.4 + rand() * .6);
+  parts.push({ t: 'clump', x: ox, y: oy, vx: dx * v * .32 + px * (60 + rand() * 200), vy: dy * v * .32 + py * (60 + rand() * 200) - 90 - rand() * 120,
+    r: 1.8 + rand() * 4.5, life: 0, max: .5 + rand() * .6, rot: rand() * TAU });
+}
+function spawnPuff(x, y, vx, vy) {
+  parts.push({ t: 'puff', x, y, vx, vy: vy - 20, r: 10 + rand() * 16, life: 0, max: .7 + rand() * .5 });
+}
+function updateParts(dt) {
+  for (let i = parts.length - 1; i >= 0; i--) {
+    const p = parts[i];
+    p.life += dt;
+    if (p.t === 'clump') { p.vy += 980 * dt; p.vx *= Math.pow(.4, dt); }
+    else { p.vx *= Math.pow(.1, dt); p.vy *= Math.pow(.1, dt); p.r += 26 * dt; }
+    p.x += p.vx * dt; p.y += p.vy * dt;
+    if (p.life > p.max) {
+      parts.splice(i, 1);
+    }
+  }
+}
+function initFlakes() {
+  const n = Math.round(clamp(W * H / 8000, 40, 150));
+  flakes = Array.from({ length: n }, () => newFlake(true));
+}
+function newFlake(anyY) {
+  const r = .5 + Math.pow(rand(), 2.2) * 2.3;
+  return { x: rand() * W, y: anyY ? rand() * H : -6, r, vy: 10 + rand() * 18 + r * 6, ph: rand() * TAU, amp: 8 + rand() * 22, fr: .3 + rand() * .6, a: .45 + rand() * .5 };
+}
+function updateFlakes(dt) {
+  const wind = Math.sin(T * .13) * 9 + 4;
+  for (const f of flakes) {
+    f.y += f.vy * dt;
+    f.x += (Math.cos(T * f.fr + f.ph) * f.amp * .6 + wind) * dt;
+    if (f.y > H + 6) Object.assign(f, newFlake(false));
+    if (f.x > W + 6) f.x = -6; else if (f.x < -6) f.x = W + 6;
+  }
+}
+
+// ---------------------------------------------------------------------------
+// overlay drawing (flakes, particles, droplets, cursor)
+// ---------------------------------------------------------------------------
+function heartPath(x, g, s) {
+  x.beginPath();
+  g.poly.forEach((q, k) => { const px = g.cx + (q[0] - g.cx) * s, py = g.cy + (q[1] - g.cy) * s; k ? x.lineTo(px, py) : x.moveTo(px, py); });
+  x.closePath();
+}
+function drawOverlay() {
+  const x = octx;
+  x.clearRect(0, 0, W, H);
+  x.globalCompositeOperation = 'source-over';
+  // warm light inside heart windows
+  for (const g of glows) {
+    const t = g.t, a = (t < .9 ? t / .9 : t < 7 ? 1 : Math.max(0, 1 - (t - 7) / 4)) * (.88 + .12 * Math.sin(T * 2.2));
+    if (a <= 0) continue;
+    const s = .3 + .7 * (1 - Math.pow(1 - Math.min(1, t / 1.3), 3));
+    x.save();
+    x.globalCompositeOperation = 'lighter';
+    heartPath(x, g, s * 1.015);
+    const wash = x.createRadialGradient(g.cx, g.cy - g.size * .05, 0, g.cx, g.cy, g.size * .62);
+    wash.addColorStop(0, `rgba(255,196,120,${.16 * a})`); wash.addColorStop(1, `rgba(255,150,60,${.05 * a})`);
+    x.fillStyle = wash; x.fill();          // soft warm light inside only (no ring on the edge)
+    x.restore();
+  }
+  drawSnowmen(x);
+  // droplets
+  for (const d of drops) {
+    x.globalAlpha = 1;
+    x.fillStyle = 'rgba(28,42,66,.22)'; x.beginPath(); x.arc(d.x + .6, d.y + d.r * .45, d.r, 0, TAU); x.fill();
+    const g = x.createRadialGradient(d.x - d.r * .35, d.y - d.r * .4, d.r * .08, d.x, d.y, d.r);
+    g.addColorStop(0, 'rgba(255,255,255,.95)'); g.addColorStop(.35, 'rgba(236,244,255,.32)'); g.addColorStop(1, 'rgba(205,222,245,.6)');
+    x.fillStyle = g; x.beginPath(); x.arc(d.x, d.y, d.r, 0, TAU); x.fill();
+  }
+  // clumps + puffs
+  for (const p of parts) {
+    const a = 1 - p.life / p.max;
+    if (p.t === 'puff') {
+      const g = x.createRadialGradient(p.x, p.y, 0, p.x, p.y, p.r);
+      g.addColorStop(0, `rgba(255,255,255,${.32 * a})`); g.addColorStop(1, 'rgba(255,255,255,0)');
+      x.globalAlpha = 1; x.fillStyle = g; x.beginPath(); x.arc(p.x, p.y, p.r, 0, TAU); x.fill();
+    } else {
+      x.globalAlpha = Math.min(1, a * 1.6);
+      x.fillStyle = 'rgba(70,92,125,.35)'; x.beginPath(); x.arc(p.x + 1.2, p.y + 1.8, p.r, 0, TAU); x.fill();
+      x.fillStyle = '#eef3fb'; x.beginPath(); x.arc(p.x, p.y, p.r, 0, TAU);
+      x.arc(p.x + Math.cos(p.rot) * p.r * .6, p.y + Math.sin(p.rot) * p.r * .6, p.r * .7, 0, TAU); x.fill();
+      x.fillStyle = '#fff'; x.beginPath(); x.arc(p.x - p.r * .3, p.y - p.r * .35, p.r * .45, 0, TAU); x.fill();
+    }
+  }
+  // flakes
+  for (const f of flakes) {
+    x.globalAlpha = f.a;
+    if (f.r > 1.3) { x.fillStyle = 'rgba(80,100,130,.25)'; x.beginPath(); x.arc(f.x + .5, f.y + .7, f.r, 0, TAU); x.fill(); }
+    x.fillStyle = '#fff'; x.beginPath(); x.arc(f.x, f.y, f.r, 0, TAU); x.fill();
+  }
+  x.globalAlpha = 1;
+  // stacked-fists charge ring
+  if (snowS.n > 1 && snowS.mid && snowS.armed) {
+    const R = snowS.R, p = clamp(snowS.n / SNOW_HOLD, 0, 1);
+    x.lineWidth = 2; x.strokeStyle = 'rgba(255,255,255,.22)'; x.beginPath(); x.arc(snowS.mid[0], snowS.mid[1], R, 0, TAU); x.stroke();
+    x.strokeStyle = 'rgba(236,246,255,.95)'; x.lineCap = 'round';
+    x.beginPath(); x.arc(snowS.mid[0], snowS.mid[1], R, -Math.PI / 2, -Math.PI / 2 + TAU * p); x.stroke();
+  }
+  // cursors + charge rings
+  for (const a of allAgents()) {
+    if (a.isPtr && !(a.down || a.visible)) continue;
+    if (!a.cursor) continue;
+    const [cx, cy] = a.cursor;
+    const penUpLook = !a.isPtr && a.g === 'write' && !a.penDown;
+    x.lineWidth = 1.5; x.strokeStyle = penUpLook ? 'rgba(226,238,255,.38)' : 'rgba(226,238,255,.78)';
+    x.fillStyle = penUpLook ? 'rgba(200,222,255,0)' : a.g === 'write' ? 'rgba(220,236,255,.4)' : 'rgba(200,222,255,.14)';
+    x.beginPath(); x.arc(cx, cy, 10, 0, TAU); x.fill(); x.stroke();
+    if (a.g === 'palm' && a.charge > 0 && !a.warm) {
+      const R = Math.max(34, (a.L || minDim * .16) * .95);
+      x.lineWidth = 2; x.strokeStyle = 'rgba(255,255,255,.22)'; x.beginPath(); x.arc(cx, cy, R, 0, TAU); x.stroke();
+      x.strokeStyle = 'rgba(255,246,232,.92)'; x.lineCap = 'round';
+      x.beginPath(); x.arc(cx, cy, R, -Math.PI / 2, -Math.PI / 2 + TAU * clamp(a.charge, 0, 1)); x.stroke();
+    }
+  }
+}
+
+// ---------------------------------------------------------------------------
+// hand tracking (MediaPipe Tasks · HandLandmarker)
+// ---------------------------------------------------------------------------
+let landmarker = null, lastVideoTime = -1;
+const MP_VER = '0.10.14';
+async function initHands() {
+  const vision = await import(`https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${MP_VER}/vision_bundle.mjs`);
+  const files = await vision.FilesetResolver.forVisionTasks(`https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${MP_VER}/wasm`);
+  const opts = delegate => ({
+    baseOptions: { modelAssetPath: 'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task', delegate },
+    runningMode: 'VIDEO', numHands: 2, minHandDetectionConfidence: .6, minHandPresenceConfidence: .5, minTrackingConfidence: .5 });
+  try { landmarker = await vision.HandLandmarker.createFromOptions(files, opts('GPU')); }
+  catch (e) { landmarker = await vision.HandLandmarker.createFromOptions(files, opts('CPU')); }
+}
+function detect(now) {
+  if (!landmarker || video.readyState < 2 || video.currentTime === lastVideoTime) return;
+  lastVideoTime = video.currentTime;
+  let res;
+  try { res = landmarker.detectForVideo(video, now); } catch (e) { return; }
+  processHands(res, now);
+}
+let nextHandId = 0;
+const palmCenter = P => { const c = [0, 0]; for (const i of [0, 5, 9, 13, 17]) { c[0] += P[i][0] / 5; c[1] += P[i][1] / 5; } return c; };
+function processHands(res, now) {
+  const lms = res.landmarks || [], wls = res.worldLandmarks || [];
+  const Ps = lms.map(lm => lm.map(p => toScreen(p.x, p.y)));
+  // two-hand heart: index tips together on top, thumb tips together below
+  const isH = Ps.length === 2 && isHeart(Ps[0], Ps[1]);
+  if (isH) { heart.n++; heart.miss = 0; }
+  else { heart.miss++; if (heart.miss > 3) heart.n = 0; if (heart.miss > 8) heart.armed = true; }
+  if (isH && heart.n >= HEART_FRAMES && heart.armed && T > heart.cool) {
+    heartFromHands(Ps[0], Ps[1]); heart.armed = false; heart.cool = T + 2; heart.supUntil = T + .8;
+  }
+  const suppress = heart.n >= 2 || T < heart.supUntil;   // while a heart forms, don't write/wipe/warm
+  // match each detected hand to the nearest tracked hand (not by left/right label, which can flip)
+  const pcs = Ps.map(palmCenter), keys = new Array(Ps.length).fill(null), used = new Set(), pairs = [];
+  Ps.forEach((_, i) => { for (const [k, h] of hands) if (h.rawPalm) pairs.push([dist(pcs[i], h.rawPalm), i, k]); });
+  pairs.sort((a, b) => a[0] - b[0]);
+  for (const [d, i, k] of pairs) {
+    if (keys[i] || used.has(k)) continue;
+    const h = hands.get(k);
+    if (d > Math.max((h.L || 80) * 2.2, minDim * .3)) continue;
+    keys[i] = k; used.add(k);
+  }
+  const seen = new Set();
+  Ps.forEach((P, i) => {
+    if (!keys[i]) { keys[i] = 'h' + (nextHandId++); hands.set(keys[i], newAgent()); }
+    seen.add(keys[i]);
+    updateHand(hands.get(keys[i]), P, now, suppress, wls[i]);
+  });
+  for (const [k, h] of hands) if (!seen.has(k) && ++h.missing > 6) { setGesture(h, 'none', true); hands.delete(k); }
+  // snowman: two fists stacked one above the other
+  const fists = [...hands.values()].filter(h => h.missing === 0 && h.palm && isFist(h));
+  const stacked = !suppress && fists.length === 2 && fistsStacked(fists[0], fists[1]);
+  if (stacked) {
+    snowS.n++; snowS.miss = 0;
+    const [A, B] = fists; snowS.mid = [(A.palm[0] + B.palm[0]) / 2, (A.palm[1] + B.palm[1]) / 2];
+    snowS.R = Math.max(40, Math.abs(A.palm[1] - B.palm[1]) * .85);
+    if (snowS.n >= SNOW_HOLD && snowS.armed && T > snowS.cool) {
+      const up = A.palm[1] < B.palm[1] ? A : B, low = up === A ? B : A;
+      makeSnowman(up.palm.slice(), low.palm.slice());
+      snowS.armed = false; snowS.cool = T + 2.5;
+    }
+  } else { snowS.miss++; if (snowS.miss > 3) snowS.n = 0; if (snowS.miss > 8) snowS.armed = true; }
+}
+// --- fingertip auto-correction settings ---
+const CORR = {
+  minCutoff: 1.4,   // Hz: lower = steadier when the hand is slow (less jitter)
+  beta: .011,       // how quickly smoothing relaxes with speed (higher = less lag on fast strokes)
+  dCutoff: 1.0,     // Hz: smoothing of the speed estimate itself
+  deadZone: 1.2,    // px: micro-movements below this are ignored while nearly still
+  jumpFrac: .28,    // a jump bigger than this fraction of the screen in one frame = glitch
+  jumpFrames: 3     // ...unless it persists this many frames
+};
+// One Euro filter (Casiez et al.): adaptive low-pass, steady when slow and responsive when fast
+function oneEuro2(s, p, dt) {
+  const alpha = fc => { const tau = 1 / (TAU * fc); return 1 / (1 + tau / dt); };
+  if (!s.x) { s.x = [p[0], p[1]]; s.dx = [0, 0]; s.speed = 0; return s.x.slice(); }
+  const ad = alpha(CORR.dCutoff);
+  s.dx = [lerp(s.dx[0], (p[0] - s.x[0]) / dt, ad), lerp(s.dx[1], (p[1] - s.x[1]) / dt, ad)];
+  s.speed = Math.hypot(s.dx[0], s.dx[1]);
+  const a = alpha(CORR.minCutoff + CORR.beta * s.speed);
+  s.x = [lerp(s.x[0], p[0], a), lerp(s.x[1], p[1], a)];
+  return s.x.slice();
+}
+// writing accuracy: the pen only touches the snow while the index is clearly straight and the others are curled.
+const WRITE = {
+  delay: 3,      // detection frames held back; dropped when the pen lifts, so the finger-curl "tail" never draws
+  settle: 2,     // frames ignored right after the pen goes down, while the hand settles into the pose
+  penOn: .62,    // index straightness needed to put the pen down
+  penHold: .4,   // ...and to keep it down (hysteresis: one noisy frame doesn't break the stroke)
+  othersOff: .6  // middle / ring / pinky must stay below this
+};
+// 3D straightness of a finger (MCP->PIP vs PIP->TIP); works even when the finger points at the camera
+function straight3(Wl, a, b, c) {
+  const v1 = [Wl[b].x - Wl[a].x, Wl[b].y - Wl[a].y, Wl[b].z - Wl[a].z], v2 = [Wl[c].x - Wl[b].x, Wl[c].y - Wl[b].y, Wl[c].z - Wl[b].z];
+  const d = Math.hypot(v1[0], v1[1], v1[2]) * Math.hypot(v2[0], v2[1], v2[2]) || 1;
+  return clamp(((v1[0] * v2[0] + v1[1] * v2[1] + v1[2] * v2[2]) / d - .3) / .55, 0, 1);
+}
+function liftPen(h) { if (h.penDown) { h.wbuf = []; penUp(h); } h.penDown = false; }
+function updateHand(h, P, now, suppress, Wl) {
+  const dtd = h.lastDet ? clamp((now - h.lastDet) / 1000, .008, .2) : .033;
+  h.lastDet = now; h.missing = 0;
+  h.P = P;
+  const D = (a, b) => Math.hypot(P[a][0] - P[b][0], P[a][1] - P[b][1]);
+  h.L = h.L ? lerp(h.L, D(0, 9), .3) : D(0, 9);
+  const palmW = D(5, 17) || 1;
+  // finger extension, rotation invariant
+  const raw = [(D(4, 5) > palmW * .6 && D(4, 17) > D(2, 17)) ? 1 : 0];
+  const TIP = [8, 12, 16, 20], PIP = [6, 10, 14, 18];
+  const MCP = [5, 9, 13, 17];
+  for (let i = 0; i < 4; i++) {
+    const r2 = D(TIP[i], 0) > D(PIP[i], 0) * 1.1 ? 1 : 0;
+    raw.push(Wl && Wl.length === 21 ? .65 * straight3(Wl, MCP[i], PIP[i], TIP[i]) + .35 * r2 : r2);
+  }
+  for (let i = 0; i < 5; i++) {
+    h.fs[i] = h.fs[i] * .45 + raw[i] * .55;
+    h.fe[i] = h.fe[i] ? (h.fs[i] > .35 ? 1 : 0) : (h.fs[i] > .65 ? 1 : 0);
+  }
+  const [th, ix, md, rg, pk] = h.fe;
+  // "pointing": the index tip reaches clearly further than every other fingertip (thumb ignored).
+  // This catches a single raised finger even when the curled fingers flicker in the per-finger test.
+  const idxReach = D(8, 0), otherReach = Math.max(D(12, 0), D(16, 0), D(20, 0));
+  const pointing = ix && idxReach > otherReach * 1.22;
+  let g = 'none';
+  if (ix && md && rg && pk) g = 'palm';
+  else if (ix && md && rg && !pk) g = 'wipe';               // exactly index+middle+ring (thumb ignored)
+  else if (pointing || (ix && !md && !rg && !pk)) g = 'write';
+  // only one fingertip writes at a time: a second hand pointing is ignored
+  if (g === 'write' && h.g !== 'write') for (const o of hands.values()) if (o !== h && o.g === 'write') { g = 'none'; break; }
+  if (suppress) { if (h.g !== 'none') setGesture(h, 'none', true); h.cand = 'none'; h.candN = 0; }
+  else {
+    if (g === h.cand) h.candN++; else { h.cand = g; h.candN = 1; }
+    // writing is "sticky": switching to wipe/warm needs ~0.27s of a stable different pose,
+    // so a flickering middle finger can't smear a letter with the wide brush
+    const need = h.g === 'write' ? (g === 'none' ? 5 : 8) : (g === 'none' ? 4 : 3);
+    if (g !== h.g && h.candN >= need) setGesture(h, g);
+  }
+
+  // palm center + speed
+  const pc = [0, 0]; for (const i of [0, 5, 9, 13, 17]) { pc[0] += P[i][0] / 5; pc[1] += P[i][1] / 5; }
+  if (h.rawPalm) h.speed = lerp(h.speed, dist(pc, h.rawPalm) / dtd, .35);
+  h.rawPalm = pc;
+  h.palm = h.palm ? [lerp(h.palm[0], pc[0], .6), lerp(h.palm[1], pc[1], .6)] : pc.slice();
+
+  // active point
+  let tgt;
+  if (h.g === 'write') tgt = P[8];
+  else if (h.g === 'wipe') { tgt = [0, 0]; for (const i of [8, 12, 16, 6, 10, 14]) { tgt[0] += P[i][0] / 6; tgt[1] += P[i][1] / 6; } }
+  else tgt = h.palm;
+  // auto-correction: glitch rejection -> One Euro filter -> dead zone
+  if (h.sp && h.g !== 'palm' && dist(tgt, h.sp) > minDim * CORR.jumpFrac) {
+    // a sudden jump is usually a tracking glitch: ignore it, and only accept it if it persists
+    if (++h.glitch < CORR.jumpFrames) return;
+    if (h.g === 'write') liftPen(h);
+    h.lastWipe = null; h.sp = null; h.oe = null;
+  }
+  h.glitch = 0;
+  if (!h.sp) h.sp = [tgt[0], tgt[1]];
+  const f = oneEuro2(h.oe || (h.oe = {}), tgt, dtd);
+  const ox = h.sp[0], oy = h.sp[1];
+  if (Math.hypot(f[0] - ox, f[1] - oy) > CORR.deadZone || h.oe.speed > 60) h.sp = [f[0], f[1]];
+  const sv = Math.hypot(h.sp[0] - ox, h.sp[1] - oy) / dtd;
+  if (!h.cursor) h.cursor = h.sp.slice();
+  if (h.g === 'write') {
+    const penOK = h.fs[1] > (h.penDown ? WRITE.penHold : WRITE.penOn) && h.fs[2] < WRITE.othersOff && h.fs[3] < WRITE.othersOff && h.fs[4] < WRITE.othersOff + .1;
+    if (penOK) {
+      if (!h.penDown) { h.penDown = true; h.settle = WRITE.settle; h.wbuf = []; }
+      if (h.settle > 0) h.settle--;
+      else {
+        h.wbuf.push(h.sp.slice());
+        if (h.wbuf.length > WRITE.delay) { const q = h.wbuf.shift(); addWritePoint(h, q[0], q[1]); }
+      }
+      h.strokeV = Math.max(h.strokeV, sv);
+    } else liftPen(h);   // lift immediately: drop the held-back points (the curl / transition tail)
+  }
+  else if (h.g === 'wipe') { wipeTo(h, h.sp[0], h.sp[1], sv); h.strokeV = Math.max(h.strokeV, sv); }
+  else if (h.g === 'palm' && h.warm && T > h.meltUntil) warmTo(h, h.palm);
+}
+
+// per-frame logic for every agent
+function allAgents() { const a = [...hands.values()]; a.push(ptr); return a; }
+function updateAgent(a, dt) {
+  const steady = Math.max(90, minDim * .28), fast = minDim * 1.4;
+  if (a.isPtr) {
+    a.speed *= Math.pow(.05, dt);
+    if (a.down && !a.moved && !a.warm) {
+      a.charge += dt / WARM_TIME;
+      if (a.charge > .12) a.g = 'palm';
+      if (a.charge >= 1) {
+        a.charge = 1; a.warm = true; a.L = minDim * .16;
+        const s = a.L / 1.03;
+        startMelt(TEMPLATE.map(([tx, ty]) => [a.pos[0] + tx * s, a.pos[1] + ty * s]), a.pos[0], a.pos[1], a.L);
+        a.meltUntil = T + .9; a.lastWarm = a.pos.slice();
+      }
+    }
+  } else if (a.g === 'palm' && a.palm) {
+    if (!a.warm) {
+      if (a.speed > fast) a.charge = 0;
+      else if (a.speed < steady) a.charge += dt / WARM_TIME;
+      else a.charge = Math.max(0, a.charge - dt * .8);
+      if (a.charge >= 1 && a.P) {
+        a.charge = 1; a.warm = true;
+        startMelt(a.P, a.palm[0], a.palm[1], a.L);
+        a.meltUntil = T + .9; a.lastWarm = a.palm.slice();
+      }
+    } else if (a.speed > fast) { a.warm = false; a.charge = 0; a.lastWarm = null; }
+  }
+  // cursor follows its target smoothly
+  const tgt = a.isPtr ? (a.down ? (a.moved ? a.sp : a.pos) : a.cursor) : (a.g === 'write' || a.g === 'wipe') && a.sp ? a.sp : a.palm;
+  if (tgt) {
+    if (!a.cursor) a.cursor = tgt.slice();
+    const k = 1 - Math.exp(-28 * dt);
+    a.cursor = [lerp(a.cursor[0], tgt[0], k), lerp(a.cursor[1], tgt[1], k)];
+  }
+  a.strokeV *= Math.pow(.004, dt);
+  a.trailV *= Math.pow(.01, dt);
+}
+
+// ---------------------------------------------------------------------------
+// pointer / touch input (always available; primary input in fallback mode)
+// ---------------------------------------------------------------------------
+function ptrReset() { ptr.charge = 0; ptr.warm = false; ptr.lastWipe = null; ptr.lastWarm = null; ptr.g = 'none'; }
+glCanvas.addEventListener('pointerdown', e => {
+  if (!started || ptr.down) return;
+  try { glCanvas.setPointerCapture(e.pointerId); } catch (_) {}
+  const p = [e.clientX, e.clientY];
+  ptrReset();
+  Object.assign(ptr, { id: e.pointerId, down: true, moved: false, start: p, pos: p, sp: p.slice(), palm: p, cursor: p.slice(), path: [], speed: 0, lastMoveT: performance.now(), L: minDim * .16 });
+  sfx.resume();
+});
+glCanvas.addEventListener('pointermove', e => {
+  const p = [e.clientX, e.clientY];
+  if (!ptr.down) { if (e.pointerType === 'mouse' && started) { ptr.visible = true; ptr.cursor = p; } return; }
+  if (e.pointerId !== ptr.id) return;
+  const evs = e.getCoalescedEvents ? e.getCoalescedEvents() : [];
+  const list = evs.length ? evs.map(ev => [ev.clientX, ev.clientY]) : [p];
+  for (const q of list) ptrMove(q);
+});
+function ptrMove(p) {
+  const now = performance.now(), dtm = clamp((now - ptr.lastMoveT) / 1000, .004, .1);
+  ptr.lastMoveT = now;
+  ptr.speed = lerp(ptr.speed, dist(p, ptr.pos) / dtm, .3);
+  ptr.pos = p; ptr.palm = p;
+  if (!ptr.moved && !ptr.warm && dist(p, ptr.start) > 10) {
+    ptr.moved = true; ptr.charge = 0; ptr.g = wipeMode ? 'wipe' : 'write'; ptr.sp = ptr.start.slice();
+    if (ptr.g === 'write') addWritePoint(ptr, ptr.sp[0], ptr.sp[1]); else wipeTo(ptr, ptr.sp[0], ptr.sp[1], 0);
+  }
+  if (ptr.moved) {
+    const o = ptr.sp;
+    ptr.sp = [lerp(o[0], p[0], .55), lerp(o[1], p[1], .55)];
+    const sv = dist(ptr.sp, o) / dtm;
+    ptr.strokeV = Math.max(ptr.strokeV * .8, sv);
+    if (ptr.g === 'write') addWritePoint(ptr, ptr.sp[0], ptr.sp[1]); else wipeTo(ptr, ptr.sp[0], ptr.sp[1], sv);
+  } else if (ptr.warm && T > ptr.meltUntil) {
+    if (ptr.speed > minDim * 2.4) { ptr.warm = false; ptr.g = 'none'; ptr.lastWarm = null; }
+    else warmTo(ptr, p);
+  }
+}
+function ptrUp(e) {
+  if (!ptr.down || e.pointerId !== ptr.id) return;
+  if (ptr.g === 'write') { addWritePoint(ptr, e.clientX, e.clientY); penUp(ptr); }
+  else if (ptr.g === 'wipe') wipeTo(ptr, e.clientX, e.clientY, 0);
+  ptr.down = false; ptrReset();
+  if (e.pointerType !== 'mouse') ptr.visible = false;
+}
+glCanvas.addEventListener('pointerup', ptrUp);
+glCanvas.addEventListener('pointercancel', ptrUp);
+glCanvas.addEventListener('pointerleave', e => { if (e.pointerType === 'mouse' && !ptr.down) ptr.visible = false; });
+glCanvas.addEventListener('contextmenu', e => e.preventDefault());
+
+// ---------------------------------------------------------------------------
+// sound (Web Audio only)
+// ---------------------------------------------------------------------------
+const sfx = (() => {
+  const A = {};
+  function noiseBuf(ctx, secs, pink) {
+    const sr = ctx.sampleRate, b = ctx.createBuffer(1, Math.floor(sr * secs), sr), d = b.getChannelData(0);
+    if (pink) { let b0 = 0, b1 = 0, b2 = 0; for (let i = 0; i < d.length; i++) { const w = rand() * 2 - 1;
+      b0 = .99765 * b0 + w * .099046; b1 = .963 * b1 + w * .2965164; b2 = .57 * b2 + w * 1.0526913; d[i] = (b0 + b1 + b2 + w * .1848) * .16; } }
+    else { let env = 0; for (let i = 0; i < d.length; i++) { if (rand() < .0035) env = .4 + rand() * .6; env *= .996; d[i] = (rand() * 2 - 1) * (.07 + env); } }
+    return b;
+  }
+  function loop(ctx, buf) { const s = ctx.createBufferSource(); s.buffer = buf; s.loop = true; s.start(); return s; }
+  function filt(ctx, type, f, q) { const n = ctx.createBiquadFilter(); n.type = type; n.frequency.value = f; if (q != null) n.Q.value = q; return n; }
+  function gain(ctx, v) { const g = ctx.createGain(); g.gain.value = v; return g; }
+  return {
+    init() {
+      if (A.ctx) return;
+      const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return;
+      try {
+        const ctx = A.ctx = new AC();
+        const master = A.master = gain(ctx, .85); master.connect(ctx.destination);
+        // crunchy snow
+        A.crunchBuf = noiseBuf(ctx, 2, false);
+        const crunch = loop(ctx, A.crunchBuf);
+        const hp = filt(ctx, 'highpass', 500), bp = A.cF = filt(ctx, 'bandpass', 2400, .7);
+        A.cG = gain(ctx, 0); crunch.connect(hp); hp.connect(bp); bp.connect(A.cG); A.cG.connect(master);
+        // breath
+        const pink = noiseBuf(ctx, 3, true);
+        const br = loop(ctx, pink), lp = A.bF = filt(ctx, 'lowpass', 500, .4), pk = filt(ctx, 'peaking', 520, 1.2);
+        pk.gain.value = 5;
+        A.bG = gain(ctx, 0); A.tG = gain(ctx, 0);
+        br.connect(lp); lp.connect(pk); pk.connect(A.bG); pk.connect(A.tG); A.bG.connect(master); A.tG.connect(master);
+        // warm hum
+        A.hG = gain(ctx, 0); A.hG.connect(master);
+        for (const f of [146.8, 220.3]) { const o = ctx.createOscillator(); o.type = 'sine'; o.frequency.value = f; o.connect(A.hG); o.start(); }
+        // trickle bed
+        const tr = loop(ctx, pink), tb = filt(ctx, 'bandpass', 3300, 4);
+        A.wG = gain(ctx, 0); tr.connect(tb); tb.connect(A.wG); A.wG.connect(master);
+      } catch (e) { A.ctx = null; }
+    },
+    resume() { if (A.ctx && A.ctx.state === 'suspended') A.ctx.resume(); },
+    set(crunch, freq, trail) {
+      if (!A.ctx) return; const t = A.ctx.currentTime;
+      A.cG.gain.setTargetAtTime(crunch, t, .05); A.cF.frequency.setTargetAtTime(freq, t, .12);
+      A.tG.gain.setTargetAtTime(trail, t, .2);
+    },
+    pack() {    // snow being packed into a ball
+      if (!A.ctx) return; const ctx = A.ctx, t = ctx.currentTime;
+      const src = ctx.createBufferSource(); src.buffer = A.crunchBuf;
+      const bp = filt(ctx, 'bandpass', 900 + rand() * 500, .8), g = gain(ctx, 0);
+      g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(.7, t + .02); g.gain.exponentialRampToValueAtTime(.001, t + .28);
+      src.connect(bp); bp.connect(g); g.connect(A.master); src.start(t, rand() * 1.5); src.stop(t + .3);
+    },
+    pip() {     // soft pop when an accessory appears
+      if (!A.ctx) return; const ctx = A.ctx, t = ctx.currentTime, o = ctx.createOscillator(), g = ctx.createGain();
+      const f0 = 520 + rand() * 260; o.type = 'sine';
+      o.frequency.setValueAtTime(f0, t); o.frequency.exponentialRampToValueAtTime(f0 * 1.9, t + .06);
+      g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(.05, t + .008); g.gain.exponentialRampToValueAtTime(.0001, t + .14);
+      o.connect(g); g.connect(A.master); o.start(t); o.stop(t + .16);
+    },
+    chime() {   // soft warm bell for the heart
+      if (!A.ctx) return; const ctx = A.ctx, t0 = ctx.currentTime + .25;
+      [523.25, 659.25, 783.99, 1046.5].forEach((f, i) => {
+        const t = t0 + i * .11, o = ctx.createOscillator(), g = ctx.createGain();
+        o.type = 'sine'; o.frequency.value = f;
+        g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(.05, t + .02); g.gain.exponentialRampToValueAtTime(.0001, t + 2.2);
+        o.connect(g); g.connect(A.master); o.start(t); o.stop(t + 2.3);
+      });
+    },
+    melt() {
+      if (!A.ctx) return; const ctx = A.ctx, t = ctx.currentTime;
+      const env = (p, pts) => { p.cancelScheduledValues(t); p.setValueAtTime(p.value, t); for (const [v, dt] of pts) p.linearRampToValueAtTime(v, t + dt); };
+      env(A.bG.gain, [[.55, .45], [.38, 1.1], [0, 2.5]]);
+      env(A.bF.frequency, [[1100, .5], [480, 2.3]]);
+      env(A.hG.gain, [[.028, .5], [.018, 1.3], [0, 2.6]]);
+      env(A.wG.gain, [[0, .5], [.05, 1.0], [0, 2.8]]);
+      for (let k = 0; k < 10; k++) {
+        const when = t + .5 + rand() * 1.9, o = ctx.createOscillator(), g = ctx.createGain(), f0 = 700 + rand() * 1400;
+        o.type = 'sine'; o.frequency.setValueAtTime(f0, when); o.frequency.exponentialRampToValueAtTime(f0 * (1.5 + rand() * .9), when + .05);
+        g.gain.setValueAtTime(0, when); g.gain.linearRampToValueAtTime(.035 + rand() * .025, when + .006); g.gain.exponentialRampToValueAtTime(.0001, when + .09);
+        o.connect(g); g.connect(A.master); o.start(when); o.stop(when + .12);
+      }
+    }
+  };
+})();
+function updateAudio() {
+  let lv = 0, f = 2600, trail = 0;
+  for (const a of allAgents()) {
+    if (a.g === 'write') lv = Math.max(lv, clamp(a.strokeV / 1100, 0, 1) * .3);
+    if (a.g === 'wipe') { const l = clamp(a.strokeV / 1400, 0, 1) * .55; if (l > lv) { lv = l; f = 1500; } }
+    if (a.warm) trail = Math.max(trail, clamp(a.trailV / (minDim * .9), 0, 1) * .3);
+  }
+  sfx.set(lv, f, trail);
+}
+
+// ---------------------------------------------------------------------------
+// knitted UI: every "pixel" is drawn as a little V-shaped knit stitch
+// ---------------------------------------------------------------------------
+const KN = { green: '#a7a6ac', greenL: '#aeadb3', greenD: '#908f96', cream: '#fdfcff', creamD: '#d8d7de', cw: 6, ch: 7 };
+// pastel fair-isle yarns: [face, shadow]
+const YARN = { g: null, w: ['#fdfcff', '#d8d7de'], p: ['#f7d3e3', '#e2b0c6'], P: ['#eeb2cb', '#d895b3'], b: ['#dbe8f5', '#b8cbdf'], d: ['#cfced4', '#9c9ba2'] };
+const fontsReady = (async () => {
+  try { await Promise.all([document.fonts.load('700 40px "Dancing Script"'), document.fonts.load('500 16px "Pixelify Sans"')]); } catch (e) {}
+})();
+// one stitch: two slanted legs, lit from the top
+function stitch(c, x, y, w, h, col, dark) {
+  c.fillStyle = dark;
+  c.beginPath(); c.ellipse(x + w * .3, y + h * .55, w * .3, h * .5, -.5, 0, TAU); c.ellipse(x + w * .7, y + h * .55, w * .3, h * .5, .5, 0, TAU); c.fill();
+  c.fillStyle = col;
+  c.beginPath(); c.ellipse(x + w * .29, y + h * .47, w * .24, h * .43, -.5, 0, TAU); c.ellipse(x + w * .71, y + h * .47, w * .24, h * .43, .5, 0, TAU); c.fill();
+}
+// repeating knit tile for CSS backgrounds
+(function knitTile() {
+  const d = Math.min(3, Math.ceil(devicePixelRatio || 1)), c = document.createElement('canvas');
+  c.width = KN.cw * d; c.height = KN.ch * d;
+  const x = c.getContext('2d'); x.scale(d, d);
+  x.fillStyle = KN.greenD; x.fillRect(0, 0, KN.cw, KN.ch);
+  stitch(x, 0, 0, KN.cw, KN.ch, KN.green, KN.greenD);
+  document.documentElement.style.setProperty('--knit', `url(${c.toDataURL()})`);
+})();
+const HEART = ['.###.###.', '#########', '##o######', '#####o###', '.#######.', '..##o##..', '...###...', '....#....'];
+const BOW = ['##...##', '#.#.#.#', '#..#..#', '#.#.#.#', '##...##'];
+const BAND = { top: 18, bot: 9 };          // rows of pattern at the top / bottom of the start panel
+const wrapI = (i, n) => ((i % n) + n) % n;
+// which yarn a cell uses. 'panel': full fair-isle bands; 'label': a slim checked edge
+function fairIsle(i, j, cols, rows, kind) {
+  const b = rows - 1 - j;
+  if (j === 0 || b === 0) return (i + j) % 2 ? 'w' : 'g';
+  if (kind === 'label') return j === 1 || b === 1 ? 'b' : 'g';
+  if (j <= 3) { const x = wrapI(i, 8) - 3.5, y = j - 2; return Math.abs(x) + Math.abs(y) * 1.6 <= 2.2 ? 'b' : 'g'; }   // powder-blue diamonds
+  if (j <= 6) return Math.abs(wrapI(i, 4) - 2) === j - 4 ? 'w' : 'g';                                                    // white zigzag
+  if (j <= 16) {                                                                                                         // pink band of pixel hearts
+    const per = 14, off = Math.floor((cols - per * Math.floor(cols / per)) / 2) + 2, hx = wrapI(i - off, per), hy = j - 8;
+    if (hy >= 0 && hy < HEART.length && hx < 9) { const ch = HEART[hy][hx]; if (ch === '#') return 'w'; if (ch === 'o') return 'P'; }
+    return 'p';
+  }
+  if (j === 17) return wrapI(i, 6) === 3 ? 'w' : 'g';                                                                    // row of dots
+  if (b === 8) return i % 2 ? 'b' : 'g';
+  if (b <= 7) {                                                                                                          // blue band of bows
+    const per = 12, off = Math.floor((cols - per * Math.floor(cols / per)) / 2) + 2, bx = wrapI(i - off, per), by = 6 - b;
+    if (by >= 0 && by < BOW.length && bx < 7 && BOW[by][bx] === '#') return 'w';
+    return 'b';
+  }
+  if ((wrapI(i, 8) === 4 && wrapI(j, 8) === 2) || (wrapI(i, 8) === 0 && wrapI(j, 8) === 6)) return 'd';                 // snow dots
+  return 'g';
+}
+function knitPanel(cv, cssW, cssH, { kind = 'panel', seed = 7 } = {}) {
+  const d = Math.min(3, devicePixelRatio || 1), cols = Math.ceil(cssW / KN.cw), rows = Math.ceil(cssH / KN.ch);
+  cv.width = Math.round(cssW * d); cv.height = Math.round(cssH * d); cv.style.width = cssW + 'px'; cv.style.height = cssH + 'px';
+  const c = cv.getContext('2d'); c.setTransform(d, 0, 0, d, 0, 0);
+  c.fillStyle = KN.greenD; c.fillRect(0, 0, cssW, cssH);
+  let r = seed; const rnd = () => (r = (r * 16807) % 2147483647) / 2147483647;
+  for (let j = 0; j < rows; j++) for (let i = 0; i < cols; i++) {
+    const y = YARN[fairIsle(i, j, cols, rows, kind)];
+    if (y) stitch(c, i * KN.cw, j * KN.ch, KN.cw, KN.ch, y[0], y[1]);
+    else stitch(c, i * KN.cw, j * KN.ch, KN.cw, KN.ch, rnd() < .5 ? KN.green : KN.greenL, KN.greenD);
+  }
+  return c;
+}
+// script text rasterised to a coarse grid, then knitted stitch by stitch
+function stitchText(text, { rows = 15, maxW = 320, cw = 3, weight = 700 } = {}) {
+  const ch = cw * 7 / 6, fs = rows, m = document.createElement('canvas').getContext('2d');
+  m.font = `${weight} ${fs}px "Dancing Script", cursive`;
+  const maxCols = Math.floor(maxW / cw), words = text.split(' '), lines = [];
+  let cur = '';
+  for (const w of words) { const t = cur ? cur + ' ' + w : w; if (cur && m.measureText(t).width > maxCols) { lines.push(cur); cur = w; } else cur = t; }
+  if (cur) lines.push(cur);
+  const lh = Math.round(fs * 1.05), cols = Math.ceil(Math.max(...lines.map(l => m.measureText(l).width))) + 4, rowsT = lh * lines.length + Math.round(fs * .35);
+  const g = document.createElement('canvas'); g.width = cols; g.height = rowsT;
+  const x = g.getContext('2d'); x.font = m.font; x.fillStyle = '#000'; x.textBaseline = 'alphabetic'; x.textAlign = 'center';
+  lines.forEach((l, k) => x.fillText(l, cols / 2, Math.round(fs * .92) + k * lh));
+  const a = x.getImageData(0, 0, cols, rowsT).data, cells = [];
+  for (let j = 0; j < rowsT; j++) for (let i = 0; i < cols; i++) if (a[(j * cols + i) * 4 + 3] > 105) cells.push([i, j]);
+  return { cols, rows: rowsT, cells, cw, ch };
+}
+function drawStitched(c, T0, ox, oy) {
+  c.save(); c.shadowColor = 'rgba(112,110,124,.55)'; c.shadowOffsetY = 1.2; c.shadowBlur = 1.5;
+  for (const [i, j] of T0.cells) stitch(c, ox + i * T0.cw, oy + j * T0.ch, T0.cw, T0.ch, KN.cream, KN.creamD);
+  c.restore();
+}
+// start screen: knitted panel + stitched title
+function layoutStart() {
+  const panel = $('#panel'); if (!panel || $('#start').classList.contains('hide')) return;
+  panel.style.paddingTop = BAND.top * KN.ch + 16 + 'px'; panel.style.paddingBottom = BAND.bot * KN.ch + 14 + 'px';
+  const w = panel.clientWidth, cwT = w < 360 ? 2.6 : 3;
+  const T0 = stitchText('Snow Window', { rows: w < 360 ? 26 : 28, maxW: w - 70, cw: cwT });
+  const tc = $('#title'), d = Math.min(3, devicePixelRatio || 1), tw = T0.cols * T0.cw, th = T0.rows * T0.ch;
+  tc.width = Math.round(tw * d); tc.height = Math.round(th * d); tc.style.width = tw + 'px'; tc.style.height = th + 'px';
+  const x = tc.getContext('2d'); x.setTransform(d, 0, 0, d, 0, 0); drawStitched(x, T0, 0, 0);
+  knitPanel($('#panelBg'), w, panel.clientHeight, { kind: 'panel' });
+}
+fontsReady.then(layoutStart);
+addEventListener('resize', () => { clearTimeout(layoutStart.t); layoutStart.t = setTimeout(layoutStart, 120); });
+// caption = a small knitted label with stitched script
+const capCache = new Map();
+function captionCanvas(text) {
+  if (capCache.has(text)) return capCache.get(text);
+  const narrow = innerWidth < 420, cw = narrow ? 2.4 : 2.8;
+  const T0 = stitchText(text, { rows: narrow ? 17 : 19, maxW: Math.min(innerWidth - 80, 560), cw });
+  const pad = 4, w = Math.ceil((T0.cols * cw) / KN.cw + pad * 2) * KN.cw, h = Math.ceil((T0.rows * T0.ch) / KN.ch + pad * 1.4) * KN.ch;
+  const cv = document.createElement('canvas');
+  const c = knitPanel(cv, w, h, { kind: 'label', seed: text.length * 31 + 5 });
+  drawStitched(c, T0, Math.round((w - T0.cols * cw) / 2), Math.round((h - T0.rows * T0.ch) / 2) + 1);
+  cv.setAttribute('role', 'img'); cv.setAttribute('aria-label', text);
+  capCache.set(text, cv);
+  return cv;
+}
+addEventListener('resize', () => capCache.clear());
+
+// ---------------------------------------------------------------------------
+// captions
+// ---------------------------------------------------------------------------
+const CAP = { write: 'first, write in the snow', wipe: 'wipe it off with three fingers', palm: 'warm it with your palm',
+  heart: 'a little window, just for you', snowman: 'hello, little snowman', stack: 'keep them stacked…' };
+const STEPS = ['write', 'wipe', 'palm'];
+let step = 0, capShown = '', capWant = '', capSince = 0, statusText = null, capTimer = 0;
+const SHOW_CAPTION = false;   // top caption label turned off
+function setCaption(text) {
+  if (!SHOW_CAPTION || text === capShown) return;
+  capShown = text;
+  clearTimeout(capTimer);
+  captionEl.classList.remove('show');
+  capTimer = setTimeout(() => fontsReady.then(() => {
+    if (capShown !== text) return;
+    captionEl.replaceChildren(...(text ? [captionCanvas(text)] : []));
+    if (text) captionEl.classList.add('show');
+  }), captionEl.childElementCount ? 480 : 0);
+}
+function updateCaption() {
+  // advance the little story when a step has really been done
+  if (step === 0 && stats.write > minDim * 1.2) step = 1;
+  if (step === 1 && stats.wipe > minDim * 1.6) step = 2;
+  if (step === 2 && stats.warm > 0) { step = 0; stats.write = stats.wipe = stats.warm = 0; }
+  let active = null;
+  if (T < heartCapUntil || heart.n >= 2) active = 'heart';
+  else if (T < snowCapUntil) active = 'snowman';
+  else if (snowS.n > 2 && snowS.armed) active = 'stack';
+  else for (const a of allAgents()) {
+    if (a.g === 'palm' && (a.charge > .15 || a.warm)) { active = 'palm'; break; }
+    if (a.g === 'wipe') active = 'wipe';
+    else if (a.g === 'write' && active !== 'wipe') active = 'write';
+  }
+  const want = statusText != null ? statusText : !started ? '' : CAP[active || STEPS[step]];
+  if (want !== capWant) { capWant = want; capSince = T; }
+  if (T - capSince > (statusText != null ? 0 : .3)) setCaption(capWant);
+}
+function toast(msg, ms = 2600) {
+  toastEl.textContent = msg; toastEl.classList.add('show');
+  clearTimeout(toast.t); toast.t = setTimeout(() => toastEl.classList.remove('show'), ms);
+}
+
+// ---------------------------------------------------------------------------
+// UI
+// ---------------------------------------------------------------------------
+function enterFallback(msg) {
+  fallback = true;
+  document.body.classList.add('fallback');
+  $('#hint1').textContent = 'drag to write · Wipe to clear · hold to melt';
+  $('#hint2').textContent = 'Heart: melt a heart · Snowman: build one';
+  if (msg) toast(msg, 4200);
+}
+$('#startBtn').addEventListener('click', async () => {
+  $('#startBtn').disabled = true;
+  sfx.init(); sfx.resume();
+  started = true;
+  $('#start').classList.add('hide');
+  document.body.classList.add('running');
+  statusText = 'breathing on the glass…';
+  try {
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) throw new Error('no camera api');
+    const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user', width: { ideal: 1920 }, height: { ideal: 1080 } }, audio: false });
+    video.srcObject = stream;
+    await video.play().catch(() => {});
+    hasVideo = true;
+    try { await initHands(); trackingReady = true; }
+    catch (e) { console.warn('hand tracking failed', e); enterFallback('Hand tracking could not load — draw with your finger or mouse'); }
+  } catch (e) {
+    console.warn('camera unavailable', e);
+    enterFallback('No camera — drag to write, hold to melt');
+  }
+  statusText = null;
+});
+function syncModeBtns() {
+  $('#wipeBtn').classList.toggle('on', wipeMode);
+}
+$('#wipeBtn').addEventListener('click', () => { wipeMode = !wipeMode; syncModeBtns(); });
+$('#heartBtn').addEventListener('click', () => { sfx.resume(); heartAtCenter(); });
+$('#snowmanBtn').addEventListener('click', () => { sfx.resume(); snowmanAtCenter(); });
+$('#resetBtn').addEventListener('click', () => {
+  fillMask(); seedPile(); clearLayer(wetL); clearLayer(fogL);
+  drops.length = 0; parts.length = 0; melts.length = 0; glows.length = 0; snowmen.length = 0;
+  for (const a of allAgents()) { a.path = []; a.lastWipe = null; a.lastWarm = null; }
+  stats.write = stats.wipe = stats.warm = 0; step = 0;
+});
+$('#saveBtn').addEventListener('click', () => {
+  render(); drawOverlay();
+  const c = document.createElement('canvas'); c.width = glCanvas.width; c.height = glCanvas.height;
+  const x = c.getContext('2d', { colorSpace: 'display-p3' }) || c.getContext('2d'); x.drawImage(glCanvas, 0, 0); x.drawImage(ov, 0, 0, c.width, c.height);
+  c.toBlob(async blob => {
+    if (!blob) return;
+    const file = new File([blob], 'snow-window.png', { type: 'image/png' });
+    if (matchMedia('(pointer:coarse)').matches && navigator.canShare && navigator.canShare({ files: [file] })) {
+      try { await navigator.share({ files: [file], title: 'Snow Window' }); return; } catch (e) { if (e.name === 'AbortError') return; }
+    }
+    const url = URL.createObjectURL(blob), a = document.createElement('a');
+    a.href = url; a.download = 'snow-window.png'; document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 5000);
+    toast('Saved snow-window.png');
+  }, 'image/png');
+});
+for (const b of document.querySelectorAll('.pill, #startBtn')) b.addEventListener('pointerdown', e => e.stopPropagation());
+
+// ---------------------------------------------------------------------------
+// main loop
+// ---------------------------------------------------------------------------
+let last = performance.now(), lastDetect = 0, wetTick = 0, fogTick = 0, growTick = 0;
+let perfAcc = 0, perfN = 0, perfT = 0;
+function frame(now) {
+  const dt = Math.min(.05, Math.max(0, (now - last) / 1000)); last = now; T += dt;
+  resize();
+  updateVideoScale();
+  if (trackingReady && now - lastDetect > 30) { lastDetect = now; detect(now); }
+  for (const a of allAgents()) updateAgent(a, dt);
+  updateMelts(dt); updateDrops(dt); updateParts(dt); updateFlakes(dt);
+  for (let i = glows.length - 1; i >= 0; i--) if ((glows[i].t += dt) > 11) glows.splice(i, 1);
+  updateSnowmen(dt);
+  if (pileClip) {   // remove ridge rings that landed on already-cleared glass
+    pileClip = false; const c = pileL.x; c.save(); c.setTransform(1, 0, 0, 1, 0, 0);
+    c.globalCompositeOperation = 'destination-in'; c.globalAlpha = 1; c.drawImage(maskL.c, 0, 0); c.restore(); pileL.dirty = true;
+  }
+
+  // wetness dries, fog clears, frost slowly returns
+  if ((wetTick += dt) > .1) { wetTick = 0; if (T < wetL.active) fadeLayer(wetL, .035); else if (wetL.active) { clearLayer(wetL); wetL.active = 0; } }
+  if ((fogTick += dt) > .05) { fogTick = 0; if (T < fogL.active) fadeLayer(fogL, .085); else if (fogL.active) { clearLayer(fogL); fogL.active = 0; } }
+  if ((growTick += dt) > 6 && started) {
+    growTick = 0; const c = maskL.x;
+    c.globalCompositeOperation = 'source-over'; c.globalAlpha = 1; c.fillStyle = growPattern; c.fillRect(0, 0, W, H); maskL.dirty = true;
+  }
+
+  updateAudio();
+  updateCaption();
+  render();
+  drawOverlay();
+
+  // adaptive resolution to hold ~60fps
+  perfAcc += dt; perfN++;
+  if (now - perfT > 2500) {
+    const avg = perfAcc / perfN * 1000; perfAcc = perfN = 0; perfT = now;
+    if (avg > 21 && glScale > .6) { glScale = Math.max(.6, glScale * .85); resizeGL(); }
+  }
+  requestAnimationFrame(frame);
+}
+
+if (/[?&]test\b/.test(location.search)) window.__snow = { feed: (res, now) => processHands(res, now), hands };
+resize();
+if (!initGL()) console.warn('WebGL unavailable, using 2D fallback');
+window.addEventListener('resize', resize);
+requestAnimationFrame(t => { last = t; perfT = t; frame(t); });
+</script>
+</body>
+</html>
